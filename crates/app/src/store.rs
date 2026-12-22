@@ -7,8 +7,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use grabalo_core::settings::Settings;
 use directories::ProjectDirs;
+use grabalo_core::settings::Settings;
 
 pub fn settings_path() -> Option<PathBuf> {
     ProjectDirs::from("dev", "grabalo", "grabalo").map(|d| d.config_dir().join("settings.toml"))

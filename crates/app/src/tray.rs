@@ -90,7 +90,8 @@ impl Tray {
         self.applied.set(Some((recording, paused)));
         self.record.set_enabled(!recording);
         self.pause.set_enabled(recording);
-        self.pause.set_text(if paused { "Reanudar" } else { "Pausar" });
+        self.pause
+            .set_text(if paused { "Reanudar" } else { "Pausar" });
         self.stop.set_enabled(recording);
         if let Ok(icon) = dot_icon(recording && !paused) {
             let _ = self._icon.set_icon(Some(icon));
@@ -102,7 +103,11 @@ impl Tray {
 /// Sin assets externos para no depender de archivos ni copiar arte ajeno.
 fn dot_icon(active: bool) -> Result<Icon, String> {
     const SIZE: u32 = 32;
-    let (r, g, b) = if active { (230, 40, 40) } else { (140, 140, 140) };
+    let (r, g, b) = if active {
+        (230, 40, 40)
+    } else {
+        (140, 140, 140)
+    };
     let c = (SIZE as f32 - 1.0) / 2.0;
     let radius = SIZE as f32 / 2.0 - 3.0;
 

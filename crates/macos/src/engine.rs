@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use grabalo_core::ports::{
-    CaptureTarget, EngineError, RecordingConfig, RecordingEngine,
-};
+use grabalo_core::ports::{CaptureTarget, EngineError, RecordingConfig, RecordingEngine};
 use grabalo_core::session::{Command, State};
 
 use crate::capture::{Capture, CaptureSettings, Source, SourceRect};
@@ -131,14 +129,15 @@ impl RecordingEngine for MacEngine {
         let on_stop = Box::new(move |reason: String| {
             *interruption.lock().unwrap() = Some(reason);
         });
-        let capture = match prepared.start(Box::new(move |kind, buf| sink.handle(kind, buf)), on_stop) {
-            Ok(c) => c,
-            Err(e) => {
-                writer.cancel();
-                let _ = std::fs::remove_file(&config.output);
-                return Err(e.into());
-            }
-        };
+        let capture =
+            match prepared.start(Box::new(move |kind, buf| sink.handle(kind, buf)), on_stop) {
+                Ok(c) => c,
+                Err(e) => {
+                    writer.cancel();
+                    let _ = std::fs::remove_file(&config.output);
+                    return Err(e.into());
+                }
+            };
 
         self.active = Some(Active {
             capture,

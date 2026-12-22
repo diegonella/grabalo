@@ -5,8 +5,8 @@
 //!   * global  : pantalla completa (0,0 = esquina del display principal)
 //!   * display : relativo al display capturado: lo que espera `sourceRect` de SCK
 
-use grabalo_core::ports::Rect as AreaRect;
 use eframe::egui::{Pos2, Rect};
+use grabalo_core::ports::Rect as AreaRect;
 
 /// Lado mínimo aceptable. Por debajo es casi seguro un clic accidental.
 pub const MIN_SIDE: f32 = 32.0;
@@ -49,14 +49,22 @@ mod tests {
 
     #[test]
     fn aligned_overlay_keeps_coordinates() {
-        let r = to_display_space(rect(100.0, 50.0, 400.0, 300.0), pos2(0.0, 0.0), pos2(0.0, 0.0));
+        let r = to_display_space(
+            rect(100.0, 50.0, 400.0, 300.0),
+            pos2(0.0, 0.0),
+            pos2(0.0, 0.0),
+        );
         assert_eq!((r.x, r.y, r.width, r.height), (100.0, 50.0, 400.0, 300.0));
     }
 
     #[test]
     fn overlay_shifted_by_menu_bar_is_compensated() {
         // macOS puso la ventana 37pt más abajo que el origen del display.
-        let r = to_display_space(rect(100.0, 50.0, 400.0, 300.0), pos2(0.0, 37.0), pos2(0.0, 0.0));
+        let r = to_display_space(
+            rect(100.0, 50.0, 400.0, 300.0),
+            pos2(0.0, 37.0),
+            pos2(0.0, 0.0),
+        );
         assert_eq!(r.y, 87.0);
         assert_eq!(r.x, 100.0);
     }
@@ -72,7 +80,11 @@ mod tests {
         assert_eq!((r.x, r.y), (10.0, 20.0));
 
         // Y si el overlay está en un display distinto al capturado, se nota.
-        let r = to_display_space(rect(10.0, 20.0, 300.0, 200.0), pos2(1512.0, 0.0), pos2(0.0, 0.0));
+        let r = to_display_space(
+            rect(10.0, 20.0, 300.0, 200.0),
+            pos2(1512.0, 0.0),
+            pos2(0.0, 0.0),
+        );
         assert_eq!(r.x, 1522.0);
     }
 

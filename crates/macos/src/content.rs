@@ -151,7 +151,10 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, Error> {
     Ok(out)
 }
 
-pub(crate) fn find_window(content: &SCShareableContent, id: u32) -> Result<Retained<SCWindow>, Error> {
+pub(crate) fn find_window(
+    content: &SCShareableContent,
+    id: u32,
+) -> Result<Retained<SCWindow>, Error> {
     // SAFETY: getters triviales.
     let windows = unsafe { content.windows() };
     windows

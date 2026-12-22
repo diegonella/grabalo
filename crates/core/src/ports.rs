@@ -85,7 +85,9 @@ impl RecordingConfig {
         }
         if let CaptureTarget::Area { rect, .. } = self.target {
             if rect.width < 1.0 || rect.height < 1.0 {
-                return Err(EngineError::InvalidConfig("el área debe medir al menos 1x1"));
+                return Err(EngineError::InvalidConfig(
+                    "el área debe medir al menos 1x1",
+                ));
             }
         }
         Ok(())

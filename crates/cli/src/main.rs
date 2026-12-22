@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use clap::{Parser, Subcommand};
 use grabalo_core::ports::{CaptureTarget, Container, RecordingConfig, RecordingEngine, VideoCodec};
 use grabalo_macos::engine::MacEngine;
 use grabalo_macos::permissions::MediaAccess;
 use grabalo_macos::{content, permissions};
-use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "grabalo-cli", about = "Motor de grabación de grabalo, sin UI")]
@@ -86,7 +86,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if request {
                     println!("  Activá tu terminal en la lista y reiniciala.");
                 } else {
-                    println!("  Consultar no registra la app en esa lista: usá `doctor --request`.");
+                    println!(
+                        "  Consultar no registra la app en esa lista: usá `doctor --request`."
+                    );
                 }
             }
 
@@ -182,7 +184,11 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
 
     let mut engine = MacEngine::new();
     engine.start(&config)?;
-    println!("Grabando {:?} -> {}", config.target, config.output.display());
+    println!(
+        "Grabando {:?} -> {}",
+        config.target,
+        config.output.display()
+    );
 
     let started = Instant::now();
     let total = Duration::from_secs(a.duration);

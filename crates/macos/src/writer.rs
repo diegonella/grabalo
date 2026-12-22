@@ -267,8 +267,10 @@ impl MediaWriter {
                 if let Some(i) = &st.microphone {
                     i.markAsFinished();
                 }
-                st.writer
-                    .endSessionAtSourceTime(CMTime::new(st.last_end_ns.max(0) as i64, 1_000_000_000));
+                st.writer.endSessionAtSourceTime(CMTime::new(
+                    st.last_end_ns.max(0) as i64,
+                    1_000_000_000,
+                ));
             }
             st.stats.duration = Duration::from_nanos(st.last_end_ns.max(0) as u64);
             (st.writer.clone(), st.stats)
@@ -431,9 +433,12 @@ fn retime(buf: &CMSampleBuffer, delta_ns: i128) -> Result<CFRetained<CMSampleBuf
         }
 
         for info in &mut infos {
-            if info.presentationTimeStamp.flags.contains(CMTimeFlags::Valid) {
-                info.presentationTimeStamp =
-                    ns_cm(cm_ns(info.presentationTimeStamp) + delta_ns);
+            if info
+                .presentationTimeStamp
+                .flags
+                .contains(CMTimeFlags::Valid)
+            {
+                info.presentationTimeStamp = ns_cm(cm_ns(info.presentationTimeStamp) + delta_ns);
             }
             if info.decodeTimeStamp.flags.contains(CMTimeFlags::Valid) {
                 info.decodeTimeStamp = ns_cm(cm_ns(info.decodeTimeStamp) + delta_ns);
@@ -467,7 +472,10 @@ mod tests {
         let uhd = target_bitrate(3840, 2160, 30, VideoCodec::H264);
         assert!(uhd > fhd);
         assert_eq!(target_bitrate(100, 100, 5, VideoCodec::H264), 2_000_000);
-        assert_eq!(target_bitrate(7680, 4320, 120, VideoCodec::H264), 80_000_000);
+        assert_eq!(
+            target_bitrate(7680, 4320, 120, VideoCodec::H264),
+            80_000_000
+        );
     }
 
     #[test]

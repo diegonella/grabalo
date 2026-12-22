@@ -2,8 +2,8 @@
 //! de egui no traen glifos como ⏸ ● ■ y mostrarían cuadraditos.
 
 use eframe::egui::{
-    pos2, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response,
-    Rounding, Sense, Shape, Stroke, Ui,
+    pos2, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Rounding,
+    Sense, Shape, Stroke, Ui,
 };
 
 use crate::theme;
@@ -49,18 +49,31 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Response {
     };
     let color = if selected { theme::TEXT } else { theme::MUTED };
     ui.painter().rect_filled(rect, Rounding::same(8.0), fill);
-    ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), color);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(12.0),
+        color,
+    );
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Interruptor con ícono: verde = activo, apagado = gris.
 pub fn toggle(ui: &mut Ui, icon: Icon, label: &str, on: bool, width: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
-    let fill = if resp.hovered() { theme::SURFACE_HOVER } else { theme::SURFACE };
+    let fill = if resp.hovered() {
+        theme::SURFACE_HOVER
+    } else {
+        theme::SURFACE
+    };
     ui.painter().rect_filled(rect, Rounding::same(9.0), fill);
 
-    let icon_color = if on { theme::OK } else { Color32::from_rgb(0x5A, 0x5F, 0x6A) };
+    let icon_color = if on {
+        theme::OK
+    } else {
+        Color32::from_rgb(0x5A, 0x5F, 0x6A)
+    };
     let text_color = if on { theme::TEXT } else { theme::MUTED };
     icon_with_label(ui.painter(), rect, icon, label, icon_color, text_color);
     resp.on_hover_cursor(CursorIcon::PointingHand)
@@ -81,7 +94,13 @@ fn icon_with_label(
     let total = ICON_R * 2.0 + GAP + galley.size().x;
     let left = rect.center().x - total / 2.0;
 
-    draw_icon(p, icon, pos2(left + ICON_R, rect.center().y), ICON_R, icon_color);
+    draw_icon(
+        p,
+        icon,
+        pos2(left + ICON_R, rect.center().y),
+        ICON_R,
+        icon_color,
+    );
     p.text(
         pos2(left + ICON_R * 2.0 + GAP, rect.center().y),
         Align2::LEFT_CENTER,
@@ -94,7 +113,11 @@ fn icon_with_label(
 /// Botón principal de grabar: pastilla roja ancha con punto blanco.
 pub fn record_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     let width = ui.available_width();
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 46.0), sense);
 
     let fill = match (enabled, resp.hovered()) {
@@ -137,8 +160,15 @@ pub fn round_button(ui: &mut Ui, icon: Icon, diameter: f32, accent: bool) -> Res
         (false, true) => theme::SURFACE_ACTIVE,
         (false, false) => theme::SURFACE_HOVER,
     };
-    ui.painter().circle_filled(rect.center(), diameter / 2.0, fill);
-    draw_icon(ui.painter(), icon, rect.center(), diameter * 0.34, Color32::WHITE);
+    ui.painter()
+        .circle_filled(rect.center(), diameter / 2.0, fill);
+    draw_icon(
+        ui.painter(),
+        icon,
+        rect.center(),
+        diameter * 0.34,
+        Color32::WHITE,
+    );
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -202,10 +232,7 @@ pub fn draw_icon(p: &Painter, icon: Icon, c: Pos2, r: f32, color: Color32) {
             }
         }
         Icon::Speaker => {
-            let body = Rect::from_min_max(
-                c + vec2(-r, -r * 0.35),
-                c + vec2(-r * 0.4, r * 0.35),
-            );
+            let body = Rect::from_min_max(c + vec2(-r, -r * 0.35), c + vec2(-r * 0.4, r * 0.35));
             p.rect_filled(body, Rounding::same(1.0), color);
             let cone = vec![
                 c + vec2(-r * 0.4, -r * 0.35),
@@ -223,10 +250,19 @@ pub fn draw_icon(p: &Painter, icon: Icon, c: Pos2, r: f32, color: Color32) {
             let cap = Rect::from_center_size(c + vec2(0.0, -r * 0.35), vec2(r * 0.95, r * 1.45));
             p.rect_filled(cap, Rounding::same(r * 0.47), color);
             // U de soporte + pie.
-            let pts = arc(c + vec2(0.0, -r * 0.1), r * 0.8, 0.0, std::f32::consts::PI, 12);
+            let pts = arc(
+                c + vec2(0.0, -r * 0.1),
+                r * 0.8,
+                0.0,
+                std::f32::consts::PI,
+                12,
+            );
             p.add(Shape::line(pts, line));
             p.line_segment([c + vec2(0.0, r * 0.7), c + vec2(0.0, r * 1.05)], line);
-            p.line_segment([c + vec2(-r * 0.4, r * 1.05), c + vec2(r * 0.4, r * 1.05)], line);
+            p.line_segment(
+                [c + vec2(-r * 0.4, r * 1.05), c + vec2(r * 0.4, r * 1.05)],
+                line,
+            );
         }
     }
 }

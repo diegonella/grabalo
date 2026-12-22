@@ -1,12 +1,12 @@
 //! Selector de área: ventana transparente sobre el display donde se arrastra
 //! un rectángulo. Enter/doble clic confirma, Esc cancela.
 
-use grabalo_core::ports::Rect as AreaRect;
-use grabalo_macos::content::DisplayInfo;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, Rounding, Sense,
     Stroke, ViewportBuilder, ViewportId,
 };
+use grabalo_core::ports::Rect as AreaRect;
+use grabalo_macos::content::DisplayInfo;
 
 use crate::geometry;
 use crate::theme;
@@ -69,7 +69,11 @@ impl Selector {
             .input(|i| i.viewport().inner_rect)
             .map(|r| r.min)
             .unwrap_or(display_origin);
-        Outcome::Confirmed(geometry::to_display_space(local, window_origin, display_origin))
+        Outcome::Confirmed(geometry::to_display_space(
+            local,
+            window_origin,
+            display_origin,
+        ))
     }
 
     fn ui(&mut self, ctx: &egui::Context) -> Outcome {
@@ -129,8 +133,16 @@ impl Selector {
         };
 
         // Cuatro rectángulos alrededor dejan el área elegida "transparente".
-        p.rect_filled(Rect::from_min_max(full.min, pos2(full.max.x, sel.min.y)), Rounding::ZERO, dim);
-        p.rect_filled(Rect::from_min_max(pos2(full.min.x, sel.max.y), full.max), Rounding::ZERO, dim);
+        p.rect_filled(
+            Rect::from_min_max(full.min, pos2(full.max.x, sel.min.y)),
+            Rounding::ZERO,
+            dim,
+        );
+        p.rect_filled(
+            Rect::from_min_max(pos2(full.min.x, sel.max.y), full.max),
+            Rounding::ZERO,
+            dim,
+        );
         p.rect_filled(
             Rect::from_min_max(pos2(full.min.x, sel.min.y), pos2(sel.min.x, sel.max.y)),
             Rounding::ZERO,
@@ -157,7 +169,13 @@ impl Selector {
         }
         let pill = Rect::from_min_size(at, size);
         p.rect_filled(pill, Rounding::same(6.0), Color32::from_black_alpha(200));
-        p.text(pill.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), Color32::WHITE);
+        p.text(
+            pill.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(12.0),
+            Color32::WHITE,
+        );
 
         hint(
             ui,
@@ -176,8 +194,18 @@ fn hint(ui: &egui::Ui, full: Rect, text: &str) {
     let galley = p.layout_no_wrap(text.to_owned(), FontId::proportional(13.0), Color32::WHITE);
     let size = galley.size() + vec2(24.0, 14.0);
     let pill = Rect::from_center_size(pos2(full.center().x, full.top() + 56.0), size);
-    p.rect_filled(pill, Rounding::same(size.y / 2.0), Color32::from_black_alpha(190));
-    p.text(pill.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.0), Color32::WHITE);
+    p.rect_filled(
+        pill,
+        Rounding::same(size.y / 2.0),
+        Color32::from_black_alpha(190),
+    );
+    p.text(
+        pill.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(13.0),
+        Color32::WHITE,
+    );
 }
 
 /// Barra flotante junto al área: cancelar (✕) y grabar. Es la forma VISIBLE de
@@ -194,7 +222,10 @@ fn toolbar(ui: &egui::Ui, full: Rect, sel: Rect) -> ToolbarAction {
     if pos.y < full.top() + 8.0 {
         pos.y = sel.bottom() - size.y - GAP;
     }
-    pos.x = pos.x.clamp(full.left() + 8.0, (full.right() - size.x - 8.0).max(full.left() + 8.0));
+    pos.x = pos.x.clamp(
+        full.left() + 8.0,
+        (full.right() - size.x - 8.0).max(full.left() + 8.0),
+    );
     let bar = Rect::from_min_size(pos, size);
 
     let cancel_rect = Rect::from_min_size(bar.left_top() + vec2(8.0, 8.0), vec2(32.0, 32.0));
@@ -210,11 +241,19 @@ fn toolbar(ui: &egui::Ui, full: Rect, sel: Rect) -> ToolbarAction {
     let p = ui.painter();
     p.rect_filled(bar, Rounding::same(14.0), Color32::from_black_alpha(225));
 
-    let cancel_fill = if cancel.hovered() { theme::SURFACE_ACTIVE } else { theme::SURFACE_HOVER };
+    let cancel_fill = if cancel.hovered() {
+        theme::SURFACE_ACTIVE
+    } else {
+        theme::SURFACE_HOVER
+    };
     p.circle_filled(cancel_rect.center(), 16.0, cancel_fill);
     widgets::draw_icon(p, Icon::Close, cancel_rect.center(), 7.0, Color32::WHITE);
 
-    let record_fill = if record.hovered() { theme::ACCENT_HOVER } else { theme::ACCENT };
+    let record_fill = if record.hovered() {
+        theme::ACCENT_HOVER
+    } else {
+        theme::ACCENT
+    };
     p.rect_filled(record_rect, Rounding::same(10.0), record_fill);
     widgets::record_label(p, record_rect, "Grabar", 14.0);
 

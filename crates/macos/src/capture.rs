@@ -184,12 +184,13 @@ impl Capture {
                     let display = find_display(&content, *id)?;
                     // Excluimos TODA esta app (no ventana por ventana): así el panel,
                     // el selector y cualquier ventana futura quedan fuera del video.
-                    let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-                        SCContentFilter::alloc(),
-                        &display,
-                        &own_applications(&content),
-                        &NSArray::new(),
-                    );
+                    let filter =
+                        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                            SCContentFilter::alloc(),
+                            &display,
+                            &own_applications(&content),
+                            &NSArray::new(),
+                        );
                     let (w, h) = match area {
                         Some(a) => (a.width, a.height),
                         None => (display.width() as f64, display.height() as f64),
@@ -290,8 +291,10 @@ impl Prepared {
 
         let add = |kind| {
             // SAFETY: `output` y `queue` viven más que el stream (los guardamos en Self).
-            unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(proto, kind, Some(&queue)) }
-                .map_err(|e| Error::Sck(describe(&e)))
+            unsafe {
+                stream.addStreamOutput_type_sampleHandlerQueue_error(proto, kind, Some(&queue))
+            }
+            .map_err(|e| Error::Sck(describe(&e)))
         };
         add(SCStreamOutputType::Screen)?;
         if settings.system_audio {

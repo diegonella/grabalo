@@ -2,10 +2,12 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use grabalo_core::ports::{CaptureTarget, Container, Rect as AreaRect, RecordingConfig, VideoCodec};
+use eframe::egui::{self, vec2, Align, Layout, RichText};
+use grabalo_core::ports::{
+    CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
+};
 use grabalo_core::settings::{HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES};
 use grabalo_macos::content::{DisplayInfo, WindowInfo};
-use eframe::egui::{self, vec2, Align, Layout, RichText};
 
 use crate::hotkeys::{self, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
@@ -175,7 +177,8 @@ impl GrabaloApp {
         match self.displays.first().cloned() {
             Some(d) => self.selector = Some(Selector::new(d)),
             None => {
-                self.message = "Todavía no tengo los displays. Revisá el permiso de pantalla.".into();
+                self.message =
+                    "Todavía no tengo los displays. Revisá el permiso de pantalla.".into();
                 self.recorder.send(Cmd::ListDisplays);
             }
         }
@@ -217,7 +220,9 @@ impl GrabaloApp {
         if self.status != Status::Idle {
             return;
         }
-        let Some(pending) = self.resolve_target() else { return };
+        let Some(pending) = self.resolve_target() else {
+            return;
+        };
         self.pending = Some(pending);
         self.message.clear();
         self.status = Status::Countdown;
@@ -248,7 +253,9 @@ impl GrabaloApp {
             return;
         };
         let ext = self.settings.container.extension();
-        let output = self.out_dir().join(format!("grabalo-{}.{ext}", timestamp()));
+        let output = self
+            .out_dir()
+            .join(format!("grabalo-{}.{ext}", timestamp()));
         let mut config = RecordingConfig::new(pending.target, output);
         config.fps = self.settings.fps;
         config.codec = self.settings.codec;
@@ -314,10 +321,16 @@ impl GrabaloApp {
                     };
                     self.last_file = Some(path);
                 }
-                Event::Interrupted { path, stats, reason } => {
+                Event::Interrupted {
+                    path,
+                    stats,
+                    reason,
+                } => {
                     self.status = Status::Idle;
                     let saved = stats
-                        .map(|s| format!(" Se guardó lo grabado ({:.1} s).", s.duration.as_secs_f64()))
+                        .map(|s| {
+                            format!(" Se guardó lo grabado ({:.1} s).", s.duration.as_secs_f64())
+                        })
                         .unwrap_or_default();
                     self.message = format!("La grabación se detuvo: {reason}.{saved}");
                     self.last_file = Some(path);
@@ -364,7 +377,9 @@ impl GrabaloApp {
     }
 
     fn drive_selector(&mut self, ctx: &egui::Context) {
-        let Some(selector) = &mut self.selector else { return };
+        let Some(selector) = &mut self.selector else {
+            return;
+        };
         match selector.show(ctx) {
             Outcome::Pending => ctx.request_repaint(),
             Outcome::Confirmed(rect) => {
@@ -434,7 +449,11 @@ impl GrabaloApp {
             };
             ui.label(RichText::new(text).size(12.0).color(theme::MUTED));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if self.area.is_some() { "Cambiar" } else { "Elegir" };
+                let label = if self.area.is_some() {
+                    "Cambiar"
+                } else {
+                    "Elegir"
+                };
                 if link(ui, label, theme::ACCENT).clicked() {
                     self.begin_selection();
                 }
@@ -459,7 +478,11 @@ impl GrabaloApp {
                         ui.label(RichText::new("No hay ventanas disponibles").color(theme::MUTED));
                     }
                     for w in &self.windows {
-                        ui.selectable_value(&mut self.window_id, Some(w.id), truncate(&w.label(), 46));
+                        ui.selectable_value(
+                            &mut self.window_id,
+                            Some(w.id),
+                            truncate(&w.label(), 46),
+                        );
                     }
                 });
             if link(ui, "Actualizar", theme::MUTED).clicked() {
@@ -472,9 +495,14 @@ impl GrabaloApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Retraso").size(12.0).color(theme::MUTED));
             let gap = ui.spacing().item_spacing.x;
-            let w = (ui.available_width() - gap * (DELAY_CHOICES.len() as f32 - 1.0)) / DELAY_CHOICES.len() as f32;
+            let w = (ui.available_width() - gap * (DELAY_CHOICES.len() as f32 - 1.0))
+                / DELAY_CHOICES.len() as f32;
             for d in DELAY_CHOICES {
-                let label = if d == 0 { "No".to_owned() } else { format!("{d} s") };
+                let label = if d == 0 {
+                    "No".to_owned()
+                } else {
+                    format!("{d} s")
+                };
                 if widgets::pill(ui, &label, self.settings.delay_secs == d, w).clicked() {
                     self.settings.delay_secs = d;
                     self.persist();
@@ -518,7 +546,15 @@ impl GrabaloApp {
             }
         });
         let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-        if widgets::toggle(ui, Icon::Area, "Mostrar cursor", self.settings.show_cursor, half * 2.0).clicked() {
+        if widgets::toggle(
+            ui,
+            Icon::Area,
+            "Mostrar cursor",
+            self.settings.show_cursor,
+            half * 2.0,
+        )
+        .clicked()
+        {
             self.settings.show_cursor = !self.settings.show_cursor;
             changed = true;
         }
@@ -531,12 +567,16 @@ impl GrabaloApp {
         );
         ui.horizontal(|ui| {
             if link(ui, "Cambiar…", theme::ACCENT).clicked() {
-                if let Some(dir) = rfd::FileDialog::new().set_directory(self.out_dir()).pick_folder() {
+                if let Some(dir) = rfd::FileDialog::new()
+                    .set_directory(self.out_dir())
+                    .pick_folder()
+                {
                     self.settings.output_dir = Some(dir);
                     changed = true;
                 }
             }
-            if self.settings.output_dir.is_some() && link(ui, "Restablecer", theme::MUTED).clicked() {
+            if self.settings.output_dir.is_some() && link(ui, "Restablecer", theme::MUTED).clicked()
+            {
                 self.settings.output_dir = None;
                 changed = true;
             }
@@ -558,7 +598,11 @@ impl GrabaloApp {
             }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Grabar / detener").size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new("Grabar / detener")
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
             key_picker(ui, "rec-key", &mut hk.record_key);
             ui.label(RichText::new("Pausar").size(12.0).color(theme::MUTED));
             key_picker(ui, "pause-key", &mut hk.pause_key);
@@ -574,12 +618,19 @@ impl GrabaloApp {
         if link(ui, "Restablecer todo", theme::MUTED).clicked() {
             let defaults = Settings::default();
             let hk = defaults.hotkeys.clone();
-            self.settings = Settings { hotkeys: self.settings.hotkeys.clone(), ..defaults };
+            self.settings = Settings {
+                hotkeys: self.settings.hotkeys.clone(),
+                ..defaults
+            };
             self.apply_hotkeys(hk);
             changed = true;
         }
         if !self.settings_note.is_empty() {
-            ui.label(RichText::new(&self.settings_note).size(11.5).color(theme::ACCENT));
+            ui.label(
+                RichText::new(&self.settings_note)
+                    .size(11.5)
+                    .color(theme::ACCENT),
+            );
         }
         if changed {
             self.persist();
@@ -596,11 +647,20 @@ impl GrabaloApp {
 
         let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
         ui.horizontal(|ui| {
-            if widgets::toggle(ui, Icon::Speaker, "Sistema", self.settings.system_audio, half).clicked() {
+            if widgets::toggle(
+                ui,
+                Icon::Speaker,
+                "Sistema",
+                self.settings.system_audio,
+                half,
+            )
+            .clicked()
+            {
                 self.settings.system_audio = !self.settings.system_audio;
                 self.persist();
             }
-            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half).clicked() {
+            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half).clicked()
+            {
                 self.settings.microphone = !self.settings.microphone;
                 self.persist();
             }
@@ -625,8 +685,17 @@ impl GrabaloApp {
 
         ui.vertical_centered(|ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new(n.to_string()).size(68.0).strong().color(theme::ACCENT));
-            ui.label(RichText::new("La grabación empieza en…").size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(n.to_string())
+                    .size(68.0)
+                    .strong()
+                    .color(theme::ACCENT),
+            );
+            ui.label(
+                RichText::new("La grabación empieza en…")
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
             ui.add_space(10.0);
             if widgets::round_button(ui, Icon::Close, 40.0, false)
                 .on_hover_text("Cancelar")
@@ -733,7 +802,10 @@ impl eframe::App for GrabaloApp {
                 if self.status == Status::Idle && link(ui, "Ajustes", theme::MUTED).clicked() {
                     self.page = Page::Settings;
                 }
-                if self.status == Status::Idle && self.last_file.is_some() && link(ui, "Abrir carpeta", theme::MUTED).clicked() {
+                if self.status == Status::Idle
+                    && self.last_file.is_some()
+                    && link(ui, "Abrir carpeta", theme::MUTED).clicked()
+                {
                     self.open_folder();
                 }
 

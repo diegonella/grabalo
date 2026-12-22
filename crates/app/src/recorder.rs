@@ -40,7 +40,10 @@ pub enum Event {
     Started,
     Paused,
     Resumed,
-    Stopped { path: PathBuf, stats: Option<Stats> },
+    Stopped {
+        path: PathBuf,
+        stats: Option<Stats>,
+    },
     /// El stream se cortó solo (ventana cerrada, display desconectado…). El
     /// archivo se cerró con lo grabado hasta ese momento.
     Interrupted {
@@ -88,12 +91,7 @@ impl Recorder {
     }
 }
 
-fn run(
-    cmd_rx: Receiver<Cmd>,
-    ev_tx: Sender<Event>,
-    elapsed: Arc<AtomicU64>,
-    wake: impl Fn(),
-) {
+fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wake: impl Fn()) {
     let mut engine = MacEngine::new();
 
     loop {
