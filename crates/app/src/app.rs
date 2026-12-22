@@ -2,13 +2,15 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use capturo_core::ports::{CaptureTarget, Rect as AreaRect, RecordingConfig};
+use capturo_core::ports::{CaptureTarget, Container, Rect as AreaRect, RecordingConfig, VideoCodec};
+use capturo_core::settings::{HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES};
 use capturo_macos::content::{DisplayInfo, WindowInfo};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
-use crate::hotkeys::{HotkeyAction, Hotkeys, PAUSE_HINT, RECORD_HINT};
+use crate::hotkeys::{self, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
 use crate::recorder::{Cmd, Event, Recorder};
+use crate::store;
 use crate::theme;
 use crate::tray::{Tray, TrayAction};
 use crate::widgets::{self, Icon};
@@ -16,8 +18,6 @@ use crate::widgets::{self, Icon};
 pub const WINDOW_WIDTH: f32 = 320.0;
 /// Márgenes verticales del panel (arriba + abajo): se suman al contenido medido.
 const PANEL_V_MARGIN: f32 = 28.0;
-/// Retrasos ofrecidos, en segundos. 0 = sin cuenta regresiva.
-const DELAYS: [u32; 4] = [0, 3, 5, 10];
 /// Aun sin retraso esperamos un instante: da tiempo a que el selector o el
 /// panel dejen de estar en pantalla antes del primer frame capturado.
 const SETTLE: Duration = Duration::from_millis(350);
@@ -33,6 +33,12 @@ enum Status {
     Paused,
     /// Pedimos detener y esperamos que se cierre el archivo.
     Stopping,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Main,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,18 +60,17 @@ pub struct CapturoApp {
     tray: Option<Tray>,
     hotkeys: Option<Hotkeys>,
     status: Status,
+    page: Page,
+    settings: Settings,
+    settings_note: String,
     mode: Mode,
     displays: Vec<DisplayInfo>,
     windows: Vec<WindowInfo>,
     window_id: Option<u32>,
     area: Option<AreaRect>,
     selector: Option<Selector>,
-    delay_secs: u32,
     pending: Option<Pending>,
     countdown_deadline: Option<Instant>,
-    out_dir: PathBuf,
-    system_audio: bool,
-    microphone: bool,
     message: String,
     last_file: Option<PathBuf>,
     /// Alto que pide el contenido (medido en el último frame).
@@ -76,6 +81,8 @@ pub struct CapturoApp {
 impl CapturoApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+
+        let (settings, load_warning) = store::load();
 
         let ctx = cc.egui_ctx.clone();
         let recorder = Recorder::spawn({
@@ -96,13 +103,14 @@ impl CapturoApp {
                 None
             }
         };
-        let hotkeys = match Hotkeys::new(move || ctx.request_repaint()) {
+        let hotkeys = match Hotkeys::new(&settings.hotkeys, move || ctx.request_repaint()) {
             Ok(h) => Some(h),
             Err(e) => {
                 problems.push(format!("Sin atajos globales ({e})"));
                 None
             }
         };
+        problems.extend(load_warning);
         let message = problems.join(" · ");
 
         Self {
@@ -110,22 +118,54 @@ impl CapturoApp {
             tray,
             hotkeys,
             status: Status::Idle,
+            page: Page::Main,
+            settings,
+            settings_note: String::new(),
             mode: Mode::Screen,
             displays: Vec::new(),
             windows: Vec::new(),
             window_id: None,
             area: None,
             selector: None,
-            delay_secs: 0,
             pending: None,
             countdown_deadline: None,
-            out_dir: default_output_dir(),
-            system_audio: true,
-            microphone: false,
             message,
             last_file: None,
             measured_height: 236.0,
             applied_height: 236.0,
+        }
+    }
+
+    // ---------------------------------------------------------------- ajustes
+
+    fn out_dir(&self) -> PathBuf {
+        self.settings
+            .output_dir
+            .clone()
+            .unwrap_or_else(default_output_dir)
+    }
+
+    /// Guarda las preferencias. Un fallo no interrumpe nada: se avisa en la página.
+    fn persist(&mut self) {
+        if let Err(e) = store::save(&self.settings) {
+            self.settings_note = format!("No pude guardar los ajustes: {e}");
+        }
+    }
+
+    /// Aplica atajos nuevos. Si la combinación está ocupada, se conserva la anterior.
+    fn apply_hotkeys(&mut self, new: HotkeySettings) {
+        let Some(hk) = &mut self.hotkeys else {
+            self.settings.hotkeys = new;
+            self.persist();
+            return;
+        };
+        match hk.apply(&new) {
+            Ok(()) => {
+                self.settings.hotkeys = new;
+                self.settings_note.clear();
+                self.persist();
+            }
+            Err(e) => self.settings_note = format!("No se pudo usar ese atajo: {e}"),
         }
     }
 
@@ -185,10 +225,10 @@ impl CapturoApp {
     }
 
     fn countdown_duration(&self) -> Duration {
-        if self.delay_secs == 0 {
+        if self.settings.delay_secs == 0 {
             SETTLE
         } else {
-            Duration::from_secs(u64::from(self.delay_secs))
+            Duration::from_secs(u64::from(self.settings.delay_secs))
         }
     }
 
@@ -207,10 +247,15 @@ impl CapturoApp {
             self.status = Status::Idle;
             return;
         };
-        let output = self.out_dir.join(format!("capturo-{}.mp4", timestamp()));
+        let ext = self.settings.container.extension();
+        let output = self.out_dir().join(format!("capturo-{}.{ext}", timestamp()));
         let mut config = RecordingConfig::new(pending.target, output);
-        config.capture_system_audio = self.system_audio;
-        config.capture_microphone = self.microphone;
+        config.fps = self.settings.fps;
+        config.codec = self.settings.codec;
+        config.container = self.settings.container;
+        config.show_cursor = self.settings.show_cursor;
+        config.capture_system_audio = self.settings.system_audio;
+        config.capture_microphone = self.settings.microphone;
 
         self.status = Status::Starting;
         self.recorder.send(Cmd::Start {
@@ -239,8 +284,9 @@ impl CapturoApp {
     }
 
     fn open_folder(&self) {
-        let _ = std::fs::create_dir_all(&self.out_dir);
-        let _ = Command::new("open").arg(&self.out_dir).spawn();
+        let dir = self.out_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = Command::new("open").arg(&dir).spawn();
     }
 
     // ----------------------------------------------------------------- eventos
@@ -354,6 +400,7 @@ impl CapturoApp {
         if (target - self.applied_height).abs() > 1.5 {
             self.applied_height = target;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(WINDOW_WIDTH, target)));
+            ctx.request_repaint();
         }
     }
 
@@ -425,14 +472,118 @@ impl CapturoApp {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Retraso").size(12.0).color(theme::MUTED));
             let gap = ui.spacing().item_spacing.x;
-            let w = (ui.available_width() - gap * (DELAYS.len() as f32 - 1.0)) / DELAYS.len() as f32;
-            for d in DELAYS {
+            let w = (ui.available_width() - gap * (DELAY_CHOICES.len() as f32 - 1.0)) / DELAY_CHOICES.len() as f32;
+            for d in DELAY_CHOICES {
                 let label = if d == 0 { "No".to_owned() } else { format!("{d} s") };
-                if widgets::pill(ui, &label, self.delay_secs == d, w).clicked() {
-                    self.delay_secs = d;
+                if widgets::pill(ui, &label, self.settings.delay_secs == d, w).clicked() {
+                    self.settings.delay_secs = d;
+                    self.persist();
                 }
             }
         });
+    }
+
+    fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        if link(ui, "‹ Volver", theme::MUTED).clicked() {
+            self.page = Page::Main;
+        }
+        ui.label(RichText::new("Ajustes").size(18.0).strong());
+        ui.add_space(4.0);
+
+        let mut changed = false;
+
+        section(ui, "Video");
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - ui.spacing().item_spacing.x * 2.0) / 3.0;
+            for fps in FPS_CHOICES {
+                if widgets::pill(ui, &format!("{fps} fps"), self.settings.fps == fps, w).clicked() {
+                    self.settings.fps = fps;
+                    changed = true;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - ui.spacing().item_spacing.x * 3.0) / 4.0;
+            for (codec, label) in [(VideoCodec::H264, "H.264"), (VideoCodec::Hevc, "HEVC")] {
+                if widgets::pill(ui, label, self.settings.codec == codec, w).clicked() {
+                    self.settings.codec = codec;
+                    changed = true;
+                }
+            }
+            for (container, label) in [(Container::Mp4, "MP4"), (Container::Mov, "MOV")] {
+                if widgets::pill(ui, label, self.settings.container == container, w).clicked() {
+                    self.settings.container = container;
+                    changed = true;
+                }
+            }
+        });
+        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        if widgets::toggle(ui, Icon::Area, "Mostrar cursor", self.settings.show_cursor, half * 2.0).clicked() {
+            self.settings.show_cursor = !self.settings.show_cursor;
+            changed = true;
+        }
+
+        section(ui, "Carpeta de destino");
+        ui.label(
+            RichText::new(truncate(&self.out_dir().display().to_string(), 42))
+                .size(11.5)
+                .color(theme::MUTED),
+        );
+        ui.horizontal(|ui| {
+            if link(ui, "Cambiar…", theme::ACCENT).clicked() {
+                if let Some(dir) = rfd::FileDialog::new().set_directory(self.out_dir()).pick_folder() {
+                    self.settings.output_dir = Some(dir);
+                    changed = true;
+                }
+            }
+            if self.settings.output_dir.is_some() && link(ui, "Restablecer", theme::MUTED).clicked() {
+                self.settings.output_dir = None;
+                changed = true;
+            }
+        });
+
+        section(ui, "Atajos globales");
+        let mut hk = self.settings.hotkeys.clone();
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - ui.spacing().item_spacing.x * 3.0) / 4.0;
+            for (flag, label) in [
+                (&mut hk.ctrl, "Ctrl"),
+                (&mut hk.alt, "Opt"),
+                (&mut hk.shift, "Shift"),
+                (&mut hk.cmd, "Cmd"),
+            ] {
+                if widgets::pill(ui, label, *flag, w).clicked() {
+                    *flag = !*flag;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Grabar / detener").size(12.0).color(theme::MUTED));
+            key_picker(ui, "rec-key", &mut hk.record_key);
+            ui.label(RichText::new("Pausar").size(12.0).color(theme::MUTED));
+            key_picker(ui, "pause-key", &mut hk.pause_key);
+        });
+        if hk != self.settings.hotkeys {
+            match hk.validate() {
+                Ok(()) => self.apply_hotkeys(hk),
+                Err(e) => self.settings_note = e.to_owned(),
+            }
+        }
+
+        ui.add_space(4.0);
+        if link(ui, "Restablecer todo", theme::MUTED).clicked() {
+            let defaults = Settings::default();
+            let hk = defaults.hotkeys.clone();
+            self.settings = Settings { hotkeys: self.settings.hotkeys.clone(), ..defaults };
+            self.apply_hotkeys(hk);
+            changed = true;
+        }
+        if !self.settings_note.is_empty() {
+            ui.label(RichText::new(&self.settings_note).size(11.5).color(theme::ACCENT));
+        }
+        if changed {
+            self.persist();
+        }
     }
 
     fn idle_ui(&mut self, ui: &mut egui::Ui) {
@@ -445,11 +596,13 @@ impl CapturoApp {
 
         let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
         ui.horizontal(|ui| {
-            if widgets::toggle(ui, Icon::Speaker, "Sistema", self.system_audio, half).clicked() {
-                self.system_audio = !self.system_audio;
+            if widgets::toggle(ui, Icon::Speaker, "Sistema", self.settings.system_audio, half).clicked() {
+                self.settings.system_audio = !self.settings.system_audio;
+                self.persist();
             }
-            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.microphone, half).clicked() {
-                self.microphone = !self.microphone;
+            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half).clicked() {
+                self.settings.microphone = !self.settings.microphone;
+                self.persist();
             }
         });
 
@@ -539,8 +692,6 @@ impl eframe::App for CapturoApp {
         if let Some(tray) = &self.tray {
             tray.sync(recording, self.status == Status::Paused);
         }
-        self.fit_window(ctx);
-
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -551,8 +702,15 @@ impl eframe::App for CapturoApp {
                 // Espacio para los botones nativos de la ventana (semáforo).
                 ui.add_space(20.0);
 
+                if self.page == Page::Settings && self.status == Status::Idle {
+                    self.settings_ui(ui);
+                    self.measured_height = ui.min_rect().height() + PANEL_V_MARGIN;
+                    return;
+                }
+                self.page = Page::Main;
+
                 match self.status {
-                    Status::Countdown if self.delay_secs > 0 => self.countdown_ui(ui),
+                    Status::Countdown if self.settings.delay_secs > 0 => self.countdown_ui(ui),
                     Status::Idle | Status::Starting | Status::Countdown => self.idle_ui(ui),
                     Status::Recording | Status::Paused | Status::Stopping => self.recording_ui(ui),
                 }
@@ -561,11 +719,19 @@ impl eframe::App for CapturoApp {
                     ui.label(RichText::new(&self.message).size(11.5).color(theme::MUTED));
                 }
                 if self.hotkeys.is_some() && self.status == Status::Idle {
+                    let h = &self.settings.hotkeys;
                     ui.label(
-                        RichText::new(format!("{RECORD_HINT} grabar/detener  ·  {PAUSE_HINT} pausar"))
-                            .size(10.5)
-                            .color(theme::MUTED),
+                        RichText::new(format!(
+                            "{} grabar/detener  ·  {} pausar",
+                            hotkeys::describe(h, h.record_key),
+                            hotkeys::describe(h, h.pause_key)
+                        ))
+                        .size(10.5)
+                        .color(theme::MUTED),
                     );
+                }
+                if self.status == Status::Idle && link(ui, "Ajustes", theme::MUTED).clicked() {
+                    self.page = Page::Settings;
                 }
                 if self.status == Status::Idle && self.last_file.is_some() && link(ui, "Abrir carpeta", theme::MUTED).clicked() {
                     self.open_folder();
@@ -575,6 +741,10 @@ impl eframe::App for CapturoApp {
                 self.measured_height = ui.min_rect().height() + PANEL_V_MARGIN;
             });
 
+        // Después de medir el contenido de ESTE frame: si se hiciera antes,
+        // el cambio de tamaño esperaría a un repintado que nadie pide.
+        self.fit_window(ctx);
+
         self.drive_selector(ctx);
 
         // Mientras graba, repintamos para el cronómetro aunque nadie toque nada.
@@ -582,6 +752,23 @@ impl eframe::App for CapturoApp {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
+}
+
+fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(title).size(11.0).color(theme::MUTED));
+}
+
+/// Selector A–Z para la tecla de un atajo.
+fn key_picker(ui: &mut egui::Ui, id: &str, key: &mut char) {
+    egui::ComboBox::from_id_salt(id)
+        .width(44.0)
+        .selected_text(key.to_string())
+        .show_ui(ui, |ui| {
+            for c in 'A'..='Z' {
+                ui.selectable_value(key, c, c.to_string());
+            }
+        });
 }
 
 /// Texto clicable sin marco.
@@ -646,7 +833,7 @@ mod tests {
 
     #[test]
     fn delays_start_with_no_delay() {
-        assert_eq!(DELAYS[0], 0);
-        assert!(DELAYS.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(DELAY_CHOICES[0], 0);
+        assert!(DELAY_CHOICES.windows(2).all(|w| w[0] < w[1]));
     }
 }

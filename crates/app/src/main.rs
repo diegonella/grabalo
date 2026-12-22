@@ -3,6 +3,7 @@ mod geometry;
 mod hotkeys;
 mod overlay;
 mod recorder;
+mod store;
 mod theme;
 mod tray;
 mod widgets;
