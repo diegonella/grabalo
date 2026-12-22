@@ -1,0 +1,13 @@
+[package]
+name = "capturo-core"
+description = "Dominio puro de capturo: sesión, puertos y reglas. Sin dependencias de macOS."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
