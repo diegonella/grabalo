@@ -8,7 +8,8 @@ use std::time::Duration;
 use grabalo_core::ports::{CaptureTarget, EngineError, RecordingConfig, RecordingEngine};
 use grabalo_core::session::{Command, State};
 
-use crate::capture::{Capture, CaptureSettings, Source, SourceRect};
+use crate::camera::WebcamFeed;
+use crate::capture::{Capture, CaptureSettings, SampleKind, Source, SourceRect};
 use crate::writer::{host_now, MediaWriter, Stats, WriterConfig};
 
 struct Active {
@@ -24,6 +25,7 @@ pub struct MacEngine {
     last_stats: Option<Stats>,
     /// Motivo por el que el stream se cortó solo (lo escribe el hilo de SCK).
     interruption: Arc<Mutex<Option<String>>>,
+    webcam: Option<WebcamFeed>,
     /// Ya se informó una interrupción: `stop()` debe tolerar que el stream esté muerto.
     was_interrupted: bool,
 }
@@ -46,6 +48,11 @@ impl MacEngine {
             .as_ref()
             .map(|a| a.writer.elapsed())
             .unwrap_or_default()
+    }
+
+    /// Webcam a dibujar sobre el video en las próximas grabaciones (`None` = sin webcam).
+    pub fn set_webcam(&mut self, feed: Option<WebcamFeed>) {
+        self.webcam = feed;
     }
 
     /// Si el stream se cortó por su cuenta (ventana cerrada, display desconectado…),
@@ -129,15 +136,24 @@ impl RecordingEngine for MacEngine {
         let on_stop = Box::new(move |reason: String| {
             *interruption.lock().unwrap() = Some(reason);
         });
-        let capture =
-            match prepared.start(Box::new(move |kind, buf| sink.handle(kind, buf)), on_stop) {
-                Ok(c) => c,
-                Err(e) => {
-                    writer.cancel();
-                    let _ = std::fs::remove_file(&config.output);
-                    return Err(e.into());
+        let webcam = self.webcam.clone();
+        let handler = Box::new(move |kind: SampleKind, buf: &_| {
+            // El PiP se dibuja sobre el frame de pantalla ANTES de escribirlo.
+            if kind == SampleKind::Video {
+                if let Some(feed) = &webcam {
+                    feed.composite(buf);
                 }
-            };
+            }
+            sink.handle(kind, buf);
+        });
+        let capture = match prepared.start(handler, on_stop) {
+            Ok(c) => c,
+            Err(e) => {
+                writer.cancel();
+                let _ = std::fs::remove_file(&config.output);
+                return Err(e.into());
+            }
+        };
 
         self.active = Some(Active {
             capture,

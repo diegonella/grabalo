@@ -4,14 +4,16 @@
 //! * Micrófono: AVFoundation. Sin pedirlo explícitamente macOS NUNCA muestra
 //!   el diálogo, y ScreenCaptureKit falla con un error genérico de TCC.
 //!
-//! Cámara entra en la Fase 3.
+//! * Cámara: igual que el micrófono, con otro tipo de medio.
 
 use std::sync::mpsc;
 use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::runtime::Bool;
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+use objc2_av_foundation::{
+    AVAuthorizationStatus, AVCaptureDevice, AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo,
+};
 
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {
@@ -48,11 +50,10 @@ pub enum MediaAccess {
     Authorized,
 }
 
-/// Estado del permiso de micrófono, sin mostrar diálogos.
-pub fn microphone_status() -> MediaAccess {
-    // SAFETY: getter de clase; `AVMediaTypeAudio` es una constante del sistema.
+fn status_for(media: Option<&'static AVMediaType>) -> MediaAccess {
+    // SAFETY: getter de clase; los tipos de medio son constantes del sistema.
     let status = unsafe {
-        match AVMediaTypeAudio {
+        match media {
             Some(t) => AVCaptureDevice::authorizationStatusForMediaType(t),
             None => return MediaAccess::Denied,
         }
@@ -65,16 +66,15 @@ pub fn microphone_status() -> MediaAccess {
     }
 }
 
-/// Pide acceso al micrófono y espera la respuesta del usuario (hasta 2 min).
+/// Pide acceso a un tipo de medio y espera la respuesta del usuario (hasta 2 min).
 /// Si ya estaba decidido, devuelve ese resultado sin mostrar nada.
-pub fn request_microphone() -> bool {
-    match microphone_status() {
+fn request_for(media: Option<&'static AVMediaType>) -> bool {
+    match status_for(media) {
         MediaAccess::Authorized => return true,
         MediaAccess::Denied | MediaAccess::Restricted => return false,
         MediaAccess::NotDetermined => {}
     }
-
-    let Some(media_type) = (unsafe { AVMediaTypeAudio }) else {
+    let Some(media_type) = media else {
         return false;
     };
 
@@ -86,6 +86,30 @@ pub fn request_microphone() -> bool {
     unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(media_type, &handler) };
 
     rx.recv_timeout(Duration::from_secs(120)).unwrap_or(false)
+}
+
+/// Estado del permiso de micrófono, sin mostrar diálogos.
+pub fn microphone_status() -> MediaAccess {
+    // SAFETY: lectura de una constante del sistema.
+    status_for(unsafe { AVMediaTypeAudio })
+}
+
+/// Pide acceso al micrófono y espera la respuesta del usuario.
+pub fn request_microphone() -> bool {
+    // SAFETY: lectura de una constante del sistema.
+    request_for(unsafe { AVMediaTypeAudio })
+}
+
+/// Estado del permiso de cámara, sin mostrar diálogos.
+pub fn camera_status() -> MediaAccess {
+    // SAFETY: lectura de una constante del sistema.
+    status_for(unsafe { AVMediaTypeVideo })
+}
+
+/// Pide acceso a la cámara y espera la respuesta del usuario.
+pub fn request_camera() -> bool {
+    // SAFETY: lectura de una constante del sistema.
+    request_for(unsafe { AVMediaTypeVideo })
 }
 
 /// Inicializa la conexión con el window server para procesos SIN `NSApplication`

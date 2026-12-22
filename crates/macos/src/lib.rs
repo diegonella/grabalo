@@ -3,11 +3,13 @@
 #[cfg(not(target_os = "macos"))]
 compile_error!("grabalo-macos solo compila en macOS");
 
+pub mod camera;
 pub mod capture;
 pub mod content;
 pub mod engine;
 pub mod error;
 pub mod permissions;
+mod pixels;
 pub mod writer;
 
 pub use error::Error;

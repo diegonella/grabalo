@@ -1,10 +1,14 @@
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use grabalo_core::pip::{PipCorner, PipShape, PipSize};
 use grabalo_core::ports::{CaptureTarget, Container, RecordingConfig, RecordingEngine, VideoCodec};
+use grabalo_macos::camera::{SharedCamera, WebcamFeed};
 use grabalo_macos::engine::MacEngine;
 use grabalo_macos::permissions::MediaAccess;
 use grabalo_macos::{content, permissions};
@@ -61,6 +65,10 @@ enum Cmd {
         /// Cuántos segundos dura la pausa.
         #[arg(long, default_value_t = 0)]
         pause_for: u64,
+        /// Autotest del picture-in-picture SIN cámara: dibuja un frame sintético
+        /// de cuatro colores (rojo, verde, azul, amarillo) abajo a la derecha.
+        #[arg(long)]
+        pip_selftest: bool,
     },
 }
 
@@ -130,6 +138,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             hevc,
             pause_at,
             pause_for,
+            pip_selftest,
         } => record(RecordArgs {
             display,
             window,
@@ -141,6 +150,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             hevc,
             pause_at,
             pause_for,
+            pip_selftest,
         }),
     }
 }
@@ -156,6 +166,7 @@ struct RecordArgs {
     hevc: bool,
     pause_at: Option<u64>,
     pause_for: u64,
+    pip_selftest: bool,
 }
 
 fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
@@ -183,6 +194,18 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
     }
 
     let mut engine = MacEngine::new();
+    if a.pip_selftest {
+        let camera = Arc::new(SharedCamera::default());
+        camera.push_synthetic_frame(640, 360);
+        engine.set_webcam(Some(WebcamFeed {
+            camera,
+            visible: Arc::new(AtomicBool::new(true)),
+            shape: PipShape::Circle,
+            corner: PipCorner::BottomRight,
+            size: PipSize::Large,
+        }));
+        println!("Autotest de PiP: círculo grande abajo a la derecha, frame sintético.");
+    }
     engine.start(&config)?;
     println!(
         "Grabando {:?} -> {}",
