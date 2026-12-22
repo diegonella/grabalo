@@ -1,0 +1,652 @@
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use capturo_core::ports::{CaptureTarget, Rect as AreaRect, RecordingConfig};
+use capturo_macos::content::{DisplayInfo, WindowInfo};
+use eframe::egui::{self, vec2, Align, Layout, RichText};
+
+use crate::hotkeys::{HotkeyAction, Hotkeys, PAUSE_HINT, RECORD_HINT};
+use crate::overlay::{Outcome, Selector};
+use crate::recorder::{Cmd, Event, Recorder};
+use crate::theme;
+use crate::tray::{Tray, TrayAction};
+use crate::widgets::{self, Icon};
+
+pub const WINDOW_WIDTH: f32 = 320.0;
+/// Márgenes verticales del panel (arriba + abajo): se suman al contenido medido.
+const PANEL_V_MARGIN: f32 = 28.0;
+/// Retrasos ofrecidos, en segundos. 0 = sin cuenta regresiva.
+const DELAYS: [u32; 4] = [0, 3, 5, 10];
+/// Aun sin retraso esperamos un instante: da tiempo a que el selector o el
+/// panel dejen de estar en pantalla antes del primer frame capturado.
+const SETTLE: Duration = Duration::from_millis(350);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Idle,
+    /// Cuenta regresiva (o breve espera) antes de empezar.
+    Countdown,
+    /// Pedimos arrancar y esperamos la confirmación del hilo.
+    Starting,
+    Recording,
+    Paused,
+    /// Pedimos detener y esperamos que se cierre el archivo.
+    Stopping,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Screen,
+    Window,
+    Area,
+}
+
+/// Lo que se va a grabar, fijado al apretar "Grabar" (no cambia durante la cuenta).
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    target: CaptureTarget,
+    use_main_display: bool,
+}
+
+pub struct CapturoApp {
+    recorder: Recorder,
+    tray: Option<Tray>,
+    hotkeys: Option<Hotkeys>,
+    status: Status,
+    mode: Mode,
+    displays: Vec<DisplayInfo>,
+    windows: Vec<WindowInfo>,
+    window_id: Option<u32>,
+    area: Option<AreaRect>,
+    selector: Option<Selector>,
+    delay_secs: u32,
+    pending: Option<Pending>,
+    countdown_deadline: Option<Instant>,
+    out_dir: PathBuf,
+    system_audio: bool,
+    microphone: bool,
+    message: String,
+    last_file: Option<PathBuf>,
+    /// Alto que pide el contenido (medido en el último frame).
+    measured_height: f32,
+    applied_height: f32,
+}
+
+impl CapturoApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
+
+        let ctx = cc.egui_ctx.clone();
+        let recorder = Recorder::spawn({
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        });
+        recorder.send(Cmd::ListDisplays);
+
+        // Si el tray o los atajos fallan, la app sigue siendo usable desde la ventana.
+        let mut problems: Vec<String> = Vec::new();
+        let tray = match Tray::new({
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        }) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                problems.push(format!("Sin ícono en la barra: {e}"));
+                None
+            }
+        };
+        let hotkeys = match Hotkeys::new(move || ctx.request_repaint()) {
+            Ok(h) => Some(h),
+            Err(e) => {
+                problems.push(format!("Sin atajos globales ({e})"));
+                None
+            }
+        };
+        let message = problems.join(" · ");
+
+        Self {
+            recorder,
+            tray,
+            hotkeys,
+            status: Status::Idle,
+            mode: Mode::Screen,
+            displays: Vec::new(),
+            windows: Vec::new(),
+            window_id: None,
+            area: None,
+            selector: None,
+            delay_secs: 0,
+            pending: None,
+            countdown_deadline: None,
+            out_dir: default_output_dir(),
+            system_audio: true,
+            microphone: false,
+            message,
+            last_file: None,
+            measured_height: 236.0,
+            applied_height: 236.0,
+        }
+    }
+
+    // ---------------------------------------------------------------- acciones
+
+    fn begin_selection(&mut self) {
+        match self.displays.first().cloned() {
+            Some(d) => self.selector = Some(Selector::new(d)),
+            None => {
+                self.message = "Todavía no tengo los displays. Revisá el permiso de pantalla.".into();
+                self.recorder.send(Cmd::ListDisplays);
+            }
+        }
+    }
+
+    /// Resuelve el objetivo según el modo. `None` si falta algo por elegir
+    /// (y en ese caso ya avisó o abrió el selector).
+    fn resolve_target(&mut self) -> Option<Pending> {
+        match self.mode {
+            Mode::Screen => Some(Pending {
+                target: CaptureTarget::Display { id: 0 },
+                use_main_display: true,
+            }),
+            Mode::Window => match self.window_id {
+                Some(id) => Some(Pending {
+                    target: CaptureTarget::Window { id },
+                    use_main_display: false,
+                }),
+                None => {
+                    self.message = "Elegí una ventana primero".into();
+                    None
+                }
+            },
+            Mode::Area => match (self.area, self.displays.first().map(|d| d.id)) {
+                (Some(rect), Some(display_id)) => Some(Pending {
+                    target: CaptureTarget::Area { display_id, rect },
+                    use_main_display: false,
+                }),
+                _ => {
+                    self.begin_selection();
+                    None
+                }
+            },
+        }
+    }
+
+    /// Botón "Grabar": fija el objetivo y arranca la cuenta regresiva.
+    fn begin_start(&mut self) {
+        if self.status != Status::Idle {
+            return;
+        }
+        let Some(pending) = self.resolve_target() else { return };
+        self.pending = Some(pending);
+        self.message.clear();
+        self.status = Status::Countdown;
+        self.countdown_deadline = Some(Instant::now() + self.countdown_duration());
+    }
+
+    fn countdown_duration(&self) -> Duration {
+        if self.delay_secs == 0 {
+            SETTLE
+        } else {
+            Duration::from_secs(u64::from(self.delay_secs))
+        }
+    }
+
+    fn cancel_countdown(&mut self) {
+        if self.status == Status::Countdown {
+            self.status = Status::Idle;
+            self.pending = None;
+            self.countdown_deadline = None;
+        }
+    }
+
+    /// Terminó la cuenta: ahora sí se manda a grabar.
+    fn start_now(&mut self) {
+        self.countdown_deadline = None;
+        let Some(pending) = self.pending.take() else {
+            self.status = Status::Idle;
+            return;
+        };
+        let output = self.out_dir.join(format!("capturo-{}.mp4", timestamp()));
+        let mut config = RecordingConfig::new(pending.target, output);
+        config.capture_system_audio = self.system_audio;
+        config.capture_microphone = self.microphone;
+
+        self.status = Status::Starting;
+        self.recorder.send(Cmd::Start {
+            config,
+            use_main_display: pending.use_main_display,
+        });
+    }
+
+    fn toggle_pause(&mut self) {
+        match self.status {
+            Status::Recording => self.recorder.send(Cmd::Pause),
+            Status::Paused => self.recorder.send(Cmd::Resume),
+            _ => {}
+        }
+    }
+
+    fn stop(&mut self) {
+        match self.status {
+            Status::Countdown => self.cancel_countdown(),
+            Status::Recording | Status::Paused => {
+                self.status = Status::Stopping;
+                self.recorder.send(Cmd::Stop);
+            }
+            _ => {}
+        }
+    }
+
+    fn open_folder(&self) {
+        let _ = std::fs::create_dir_all(&self.out_dir);
+        let _ = Command::new("open").arg(&self.out_dir).spawn();
+    }
+
+    // ----------------------------------------------------------------- eventos
+
+    fn drain_events(&mut self) {
+        while let Ok(event) = self.recorder.events.try_recv() {
+            match event {
+                Event::Displays(list) => self.displays = list,
+                Event::Windows(list) => {
+                    // Si la ventana elegida se cerró, la soltamos.
+                    if let Some(id) = self.window_id {
+                        if !list.iter().any(|w| w.id == id) {
+                            self.window_id = None;
+                        }
+                    }
+                    self.windows = list;
+                }
+                Event::Started | Event::Resumed => self.status = Status::Recording,
+                Event::Paused => self.status = Status::Paused,
+                Event::Stopped { path, stats } => {
+                    self.status = Status::Idle;
+                    self.message = match stats {
+                        Some(s) => format!("Guardado · {:.1} s", s.duration.as_secs_f64()),
+                        None => "Guardado".into(),
+                    };
+                    self.last_file = Some(path);
+                }
+                Event::Interrupted { path, stats, reason } => {
+                    self.status = Status::Idle;
+                    let saved = stats
+                        .map(|s| format!(" Se guardó lo grabado ({:.1} s).", s.duration.as_secs_f64()))
+                        .unwrap_or_default();
+                    self.message = format!("La grabación se detuvo: {reason}.{saved}");
+                    self.last_file = Some(path);
+                }
+                Event::Failed(msg) => {
+                    // Un fallo al arrancar vuelve a Idle; uno en pausa/reanudar conserva el estado real.
+                    if matches!(self.status, Status::Starting | Status::Stopping) {
+                        self.status = Status::Idle;
+                    }
+                    self.message = msg;
+                }
+            }
+        }
+    }
+
+    fn drain_tray(&mut self, ctx: &egui::Context) {
+        let Some(tray) = &self.tray else { return };
+        let pending: Vec<_> = tray.actions.try_iter().collect();
+        for action in pending {
+            match action {
+                TrayAction::Record => self.begin_start(),
+                TrayAction::TogglePause => self.toggle_pause(),
+                TrayAction::Stop => self.stop(),
+                TrayAction::OpenFolder => self.open_folder(),
+                TrayAction::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            }
+        }
+    }
+
+    fn drain_hotkeys(&mut self) {
+        let Some(hotkeys) = &self.hotkeys else { return };
+        let pending: Vec<_> = hotkeys.actions.try_iter().collect();
+        for action in pending {
+            match action {
+                HotkeyAction::ToggleRecord => match self.status {
+                    Status::Idle => self.begin_start(),
+                    // Detener también cancela una cuenta regresiva en curso.
+                    Status::Countdown | Status::Recording | Status::Paused => self.stop(),
+                    Status::Starting | Status::Stopping => {}
+                },
+                HotkeyAction::TogglePause => self.toggle_pause(),
+            }
+        }
+    }
+
+    fn drive_selector(&mut self, ctx: &egui::Context) {
+        let Some(selector) = &mut self.selector else { return };
+        match selector.show(ctx) {
+            Outcome::Pending => ctx.request_repaint(),
+            Outcome::Confirmed(rect) => {
+                self.area = Some(rect);
+                self.mode = Mode::Area;
+                self.selector = None;
+                // El botón del selector dice "Grabar": arranca sin otro clic.
+                self.begin_start();
+            }
+            Outcome::Cancelled => {
+                self.selector = None;
+                // Cancelar sin tener un área previa no deja el modo "Área" vacío.
+                if self.area.is_none() {
+                    self.mode = Mode::Screen;
+                }
+            }
+        }
+    }
+
+    fn tick_countdown(&mut self, ctx: &egui::Context) {
+        if self.status != Status::Countdown {
+            return;
+        }
+        match self.countdown_deadline {
+            Some(deadline) if Instant::now() >= deadline => self.start_now(),
+            Some(_) => ctx.request_repaint_after(Duration::from_millis(50)),
+            None => self.status = Status::Idle,
+        }
+    }
+
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        let target = self.measured_height.max(120.0);
+        if (target - self.applied_height).abs() > 1.5 {
+            self.applied_height = target;
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(WINDOW_WIDTH, target)));
+        }
+    }
+
+    // ---------------------------------------------------------------------- UI
+
+    fn mode_chips(&mut self, ui: &mut egui::Ui) {
+        let gap = ui.spacing().item_spacing.x;
+        let w = (ui.available_width() - gap * 2.0) / 3.0;
+        ui.horizontal(|ui| {
+            if widgets::chip(ui, Icon::Screen, "Pantalla", self.mode == Mode::Screen, w).clicked() {
+                self.mode = Mode::Screen;
+            }
+            if widgets::chip(ui, Icon::Window, "Ventana", self.mode == Mode::Window, w).clicked() {
+                self.mode = Mode::Window;
+                self.recorder.send(Cmd::ListWindows);
+            }
+            if widgets::chip(ui, Icon::Area, "Área", self.mode == Mode::Area, w).clicked() {
+                self.mode = Mode::Area;
+                if self.area.is_none() {
+                    self.begin_selection();
+                }
+            }
+        });
+    }
+
+    fn area_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let text = match self.area {
+                Some(r) => format!("{} × {} pt", r.width, r.height),
+                None => "Sin área seleccionada".into(),
+            };
+            ui.label(RichText::new(text).size(12.0).color(theme::MUTED));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if self.area.is_some() { "Cambiar" } else { "Elegir" };
+                if link(ui, label, theme::ACCENT).clicked() {
+                    self.begin_selection();
+                }
+            });
+        });
+    }
+
+    fn window_row(&mut self, ui: &mut egui::Ui) {
+        let current = self
+            .window_id
+            .and_then(|id| self.windows.iter().find(|w| w.id == id))
+            .map(|w| truncate(&w.label(), 30))
+            .unwrap_or_else(|| "Elegí una ventana".into());
+
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 66.0).max(120.0);
+            egui::ComboBox::from_id_salt("window-picker")
+                .width(width)
+                .selected_text(RichText::new(current).size(12.5))
+                .show_ui(ui, |ui| {
+                    if self.windows.is_empty() {
+                        ui.label(RichText::new("No hay ventanas disponibles").color(theme::MUTED));
+                    }
+                    for w in &self.windows {
+                        ui.selectable_value(&mut self.window_id, Some(w.id), truncate(&w.label(), 46));
+                    }
+                });
+            if link(ui, "Actualizar", theme::MUTED).clicked() {
+                self.recorder.send(Cmd::ListWindows);
+            }
+        });
+    }
+
+    fn delay_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Retraso").size(12.0).color(theme::MUTED));
+            let gap = ui.spacing().item_spacing.x;
+            let w = (ui.available_width() - gap * (DELAYS.len() as f32 - 1.0)) / DELAYS.len() as f32;
+            for d in DELAYS {
+                let label = if d == 0 { "No".to_owned() } else { format!("{d} s") };
+                if widgets::pill(ui, &label, self.delay_secs == d, w).clicked() {
+                    self.delay_secs = d;
+                }
+            }
+        });
+    }
+
+    fn idle_ui(&mut self, ui: &mut egui::Ui) {
+        self.mode_chips(ui);
+        match self.mode {
+            Mode::Area => self.area_row(ui),
+            Mode::Window => self.window_row(ui),
+            Mode::Screen => {}
+        }
+
+        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        ui.horizontal(|ui| {
+            if widgets::toggle(ui, Icon::Speaker, "Sistema", self.system_audio, half).clicked() {
+                self.system_audio = !self.system_audio;
+            }
+            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.microphone, half).clicked() {
+                self.microphone = !self.microphone;
+            }
+        });
+
+        self.delay_row(ui);
+
+        ui.add_space(2.0);
+        let busy = matches!(self.status, Status::Starting | Status::Countdown);
+        let label = if busy { "Iniciando…" } else { "Grabar" };
+        if widgets::record_button(ui, label, !busy).clicked() {
+            self.begin_start();
+        }
+    }
+
+    fn countdown_ui(&mut self, ui: &mut egui::Ui) {
+        let remaining = self
+            .countdown_deadline
+            .map(|d| d.saturating_duration_since(Instant::now()))
+            .unwrap_or_default();
+        let n = remaining.as_secs_f32().ceil() as u32;
+
+        ui.vertical_centered(|ui| {
+            ui.add_space(6.0);
+            ui.label(RichText::new(n.to_string()).size(68.0).strong().color(theme::ACCENT));
+            ui.label(RichText::new("La grabación empieza en…").size(12.0).color(theme::MUTED));
+            ui.add_space(10.0);
+            if widgets::round_button(ui, Icon::Close, 40.0, false)
+                .on_hover_text("Cancelar")
+                .clicked()
+            {
+                self.cancel_countdown();
+            }
+        });
+    }
+
+    fn recording_ui(&mut self, ui: &mut egui::Ui) {
+        let stopping = self.status == Status::Stopping;
+        let paused = self.status == Status::Paused;
+
+        ui.vertical_centered(|ui| {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format_duration(self.recorder.elapsed()))
+                    .size(38.0)
+                    .monospace()
+                    .color(if paused { theme::MUTED } else { theme::TEXT }),
+            );
+            let (status, color) = match self.status {
+                Status::Stopping => ("Guardando…", theme::MUTED),
+                Status::Paused => ("En pausa", theme::MUTED),
+                _ => ("Grabando", theme::ACCENT),
+            };
+            ui.label(RichText::new(status).size(12.0).color(color));
+            ui.add_space(8.0);
+
+            let d = 44.0;
+            let gap = ui.spacing().item_spacing.x;
+            ui.horizontal(|ui| {
+                ui.add_space((ui.available_width() - (d * 2.0 + gap)) / 2.0);
+                ui.add_enabled_ui(!stopping, |ui| {
+                    let icon = if paused { Icon::Play } else { Icon::Pause };
+                    if widgets::round_button(ui, icon, d, false).clicked() {
+                        self.toggle_pause();
+                    }
+                    if widgets::round_button(ui, Icon::Stop, d, true).clicked() {
+                        self.stop();
+                    }
+                });
+            });
+        });
+    }
+}
+
+impl eframe::App for CapturoApp {
+    /// Fondo transparente: lo necesita el overlay del selector. La ventana
+    /// principal no se ve afectada porque su panel pinta un fondo opaco.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Rgba::TRANSPARENT.to_array()
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain_events();
+        self.drain_tray(ctx);
+        self.drain_hotkeys();
+        self.tick_countdown(ctx);
+
+        let recording = matches!(self.status, Status::Recording | Status::Paused);
+        if let Some(tray) = &self.tray {
+            tray.sync(recording, self.status == Status::Paused);
+        }
+        self.fit_window(ctx);
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(18.0, 14.0)),
+            )
+            .show(ctx, |ui| {
+                // Espacio para los botones nativos de la ventana (semáforo).
+                ui.add_space(20.0);
+
+                match self.status {
+                    Status::Countdown if self.delay_secs > 0 => self.countdown_ui(ui),
+                    Status::Idle | Status::Starting | Status::Countdown => self.idle_ui(ui),
+                    Status::Recording | Status::Paused | Status::Stopping => self.recording_ui(ui),
+                }
+
+                if !self.message.is_empty() {
+                    ui.label(RichText::new(&self.message).size(11.5).color(theme::MUTED));
+                }
+                if self.hotkeys.is_some() && self.status == Status::Idle {
+                    ui.label(
+                        RichText::new(format!("{RECORD_HINT} grabar/detener  ·  {PAUSE_HINT} pausar"))
+                            .size(10.5)
+                            .color(theme::MUTED),
+                    );
+                }
+                if self.status == Status::Idle && self.last_file.is_some() && link(ui, "Abrir carpeta", theme::MUTED).clicked() {
+                    self.open_folder();
+                }
+
+                // El alto de la ventana sigue al contenido: agregar una fila no rompe nada.
+                self.measured_height = ui.min_rect().height() + PANEL_V_MARGIN;
+            });
+
+        self.drive_selector(ctx);
+
+        // Mientras graba, repintamos para el cronómetro aunque nadie toque nada.
+        if recording {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+}
+
+/// Texto clicable sin marco.
+fn link(ui: &mut egui::Ui, text: &str, color: egui::Color32) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new(text).size(11.5).color(color)).frame(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Recorta por caracteres (no bytes: hay acentos) y agrega "…".
+fn truncate(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s.to_owned();
+    }
+    let kept: String = s.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{}…", kept.trim_end())
+}
+
+fn format_duration(d: Duration) -> String {
+    let s = d.as_secs();
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+fn timestamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string()
+}
+
+fn default_output_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .and_then(|d| d.video_dir().map(|v| v.join("capturo")))
+        .unwrap_or_else(|| PathBuf::from("capturo-recordings"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duration_formats_as_mm_ss() {
+        assert_eq!(format_duration(Duration::from_secs(0)), "00:00");
+        assert_eq!(format_duration(Duration::from_secs(75)), "01:15");
+        assert_eq!(format_duration(Duration::from_secs(3_605)), "60:05");
+    }
+
+    #[test]
+    fn timestamp_has_no_path_hostile_chars() {
+        let t = timestamp();
+        assert!(!t.contains(':') && !t.contains('/'));
+    }
+
+    #[test]
+    fn truncate_leaves_short_text_alone() {
+        assert_eq!(truncate("Safari", 30), "Safari");
+    }
+
+    #[test]
+    fn truncate_cuts_by_chars_not_bytes() {
+        // 'é' ocupa 2 bytes: cortar por bytes partiría el carácter y haría panic.
+        let out = truncate("Configuración del sistema", 10);
+        assert_eq!(out.chars().count(), 10);
+        assert!(out.ends_with('…'));
+    }
+
+    #[test]
+    fn delays_start_with_no_delay() {
+        assert_eq!(DELAYS[0], 0);
+        assert!(DELAYS.windows(2).all(|w| w[0] < w[1]));
+    }
+}
