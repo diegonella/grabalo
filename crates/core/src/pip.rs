@@ -52,8 +52,30 @@ pub struct WebcamSettings {
     pub shape: PipShape,
     pub corner: PipCorner,
     pub size: PipSize,
+    /// Tamaño libre, en % del lado corto del video. Si está, manda sobre `size`;
+    /// `None` = usar el preset. Así los archivos viejos conservan su elección.
+    pub size_pct: Option<u8>,
     /// `None` = la cámara predeterminada del sistema.
     pub device_id: Option<String>,
+}
+
+/// Límites del tamaño libre, en % del lado corto del video. Por debajo la cara
+/// no se distingue; por encima el PiP tapa casi toda la grabación.
+pub const SIZE_PCT_MIN: u8 = 10;
+pub const SIZE_PCT_MAX: u8 = 45;
+
+impl WebcamSettings {
+    /// Tamaño efectivo, en % del lado corto (acotado a los límites).
+    pub fn size_percent(&self) -> u8 {
+        self.size_pct
+            .unwrap_or_else(|| (self.size.fraction() * 100.0).round() as u8)
+            .clamp(SIZE_PCT_MIN, SIZE_PCT_MAX)
+    }
+
+    /// Lado del PiP como fracción del lado corto, listo para `pip_rect_fraction`.
+    pub fn fraction(&self) -> f64 {
+        f64::from(self.size_percent()) / 100.0
+    }
 }
 
 /// Cuadrado donde se dibuja la cámara.
@@ -73,9 +95,19 @@ const MIN_SIDE: u32 = 16;
 /// dentro del frame, el lado es par (los encoders lo prefieren) y el margen
 /// respecto del borde es proporcional al tamaño.
 pub fn pip_rect(frame_w: u32, frame_h: u32, corner: PipCorner, size: PipSize) -> PipRect {
-    let short = frame_w.min(frame_h);
+    pip_rect_fraction(frame_w, frame_h, corner, size.fraction())
+}
 
-    let mut side = ((f64::from(short) * size.fraction()).round() as u32).max(MIN_SIDE);
+/// Igual que [`pip_rect`] pero con el lado como fracción libre del lado corto.
+pub fn pip_rect_fraction(frame_w: u32, frame_h: u32, corner: PipCorner, fraction: f64) -> PipRect {
+    let short = frame_w.min(frame_h);
+    let fraction = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.24
+    };
+
+    let mut side = ((f64::from(short) * fraction).round() as u32).max(MIN_SIDE);
     let mut margin = (f64::from(short) * 0.03).round().max(4.0) as u32;
 
     // Frame diminuto: achicamos hasta que entre con su margen.
@@ -190,6 +222,58 @@ mod tests {
         assert_eq!(center_square_crop(1920, 1080), (420, 0, 1080));
         assert_eq!(center_square_crop(1080, 1920), (0, 420, 1080));
         assert_eq!(center_square_crop(500, 500), (0, 0, 500));
+    }
+
+    #[test]
+    fn presets_report_their_percentage_and_free_size_wins() {
+        let mut w = WebcamSettings::default();
+        assert_eq!(w.size_percent(), 24); // Media
+        w.size = PipSize::Large;
+        assert_eq!(w.size_percent(), 32);
+        w.size_pct = Some(18);
+        assert_eq!(w.size_percent(), 18);
+        assert!((w.fraction() - 0.18).abs() < 1e-9);
+    }
+
+    #[test]
+    fn free_size_is_clamped_to_sane_limits() {
+        let w = WebcamSettings {
+            size_pct: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(w.size_percent(), SIZE_PCT_MIN);
+        let w = WebcamSettings {
+            size_pct: Some(255),
+            ..Default::default()
+        };
+        assert_eq!(w.size_percent(), SIZE_PCT_MAX);
+    }
+
+    #[test]
+    fn a_larger_fraction_gives_a_larger_rect_that_still_fits() {
+        let (w, h) = (1920, 1080);
+        let mut last = 0;
+        for pct in SIZE_PCT_MIN..=SIZE_PCT_MAX {
+            let r = pip_rect_fraction(w, h, PipCorner::BottomRight, f64::from(pct) / 100.0);
+            assert!(r.side >= last, "el lado no puede achicarse al subir el %");
+            assert!(r.x + r.side <= w && r.y + r.side <= h);
+            last = r.side;
+        }
+        // Valores absurdos no rompen nada.
+        for f in [f64::NAN, f64::INFINITY, -1.0, 9.0] {
+            let r = pip_rect_fraction(w, h, PipCorner::TopLeft, f);
+            assert!(r.side >= 1 && r.x + r.side <= w && r.y + r.side <= h);
+        }
+    }
+
+    #[test]
+    fn preset_rect_matches_the_equivalent_free_fraction() {
+        for s in SIZES {
+            assert_eq!(
+                pip_rect(1920, 1080, PipCorner::BottomLeft, s),
+                pip_rect_fraction(1920, 1080, PipCorner::BottomLeft, s.fraction())
+            );
+        }
     }
 
     #[test]

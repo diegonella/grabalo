@@ -904,7 +904,7 @@ fn webcam_config(w: &WebcamSettings) -> WebcamConfig {
         device_id: w.device_id.clone(),
         shape: w.shape,
         corner: w.corner,
-        size: w.size,
+        size_percent: w.size_percent(),
     }
 }
 

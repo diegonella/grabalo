@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use dispatch2::{DispatchQueue, DispatchRetained};
 use grabalo_core::compose::{blit_pip, FrameMut, FrameRef};
-use grabalo_core::pip::{pip_rect, PipCorner, PipShape, PipSize};
+use grabalo_core::pip::{pip_rect_fraction, PipCorner, PipShape};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass};
@@ -194,7 +194,8 @@ pub struct WebcamFeed {
     pub visible: Arc<AtomicBool>,
     pub shape: PipShape,
     pub corner: PipCorner,
-    pub size: PipSize,
+    /// Lado del PiP como fracción del lado corto del video.
+    pub fraction: f64,
 }
 
 impl WebcamFeed {
@@ -206,7 +207,8 @@ impl WebcamFeed {
         }
         with_bgra(sample, Access::ReadWrite, |bytes, layout| {
             self.camera.with_latest(|cam| {
-                let rect = pip_rect(layout.width, layout.height, self.corner, self.size);
+                let rect =
+                    pip_rect_fraction(layout.width, layout.height, self.corner, self.fraction);
                 let mut screen = FrameMut {
                     data: bytes,
                     width: layout.width,

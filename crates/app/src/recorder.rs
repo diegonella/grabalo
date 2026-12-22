@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use grabalo_core::pip::{PipCorner, PipShape, PipSize};
+use grabalo_core::pip::{PipCorner, PipShape};
 use grabalo_core::ports::{CaptureTarget, RecordingConfig, RecordingEngine};
 use grabalo_core::session::State;
 use grabalo_macos::camera::{self, Camera, CameraInfo, SharedCamera, WebcamFeed};
@@ -46,7 +46,8 @@ pub struct WebcamConfig {
     pub device_id: Option<String>,
     pub shape: PipShape,
     pub corner: PipCorner,
-    pub size: PipSize,
+    /// Tamaño del PiP en % del lado corto del video.
+    pub size_percent: u8,
 }
 
 #[derive(Debug)]
@@ -259,7 +260,7 @@ impl WebcamState {
             visible: Arc::clone(&self.visible),
             shape: config.shape,
             corner: config.corner,
-            size: config.size,
+            fraction: f64::from(config.size_percent) / 100.0,
         }));
         Event::CameraReady {
             shared,

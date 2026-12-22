@@ -12,7 +12,7 @@ use eframe::egui::{
     TextureOptions,
 };
 use grabalo_core::compose::preview_rgba;
-use grabalo_core::pip::{PipCorner, PipShape, PipSize, WebcamSettings};
+use grabalo_core::pip::{PipCorner, PipShape, PipSize, WebcamSettings, SIZE_PCT_MAX, SIZE_PCT_MIN};
 use grabalo_macos::camera::{CameraInfo, SharedCamera};
 
 use crate::theme;
@@ -172,10 +172,24 @@ impl WebcamUi {
                 (PipSize::Medium, "Media"),
                 (PipSize::Large, "Grande"),
             ] {
-                if widgets::pill(ui, label, w.size == size, width).clicked() {
+                // Un preset está activo solo si no hay un tamaño libre que lo pise.
+                let active = w.size_pct.is_none() && w.size == size;
+                if widgets::pill(ui, label, active, width).clicked() {
                     w.size = size;
+                    w.size_pct = None;
                     changed = true;
                 }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Tamaño").size(12.0).color(theme::MUTED));
+            let mut pct = w.size_percent();
+            let slider = egui::Slider::new(&mut pct, SIZE_PCT_MIN..=SIZE_PCT_MAX)
+                .suffix(" %")
+                .trailing_fill(true);
+            if ui.add_sized([ui.available_width(), 18.0], slider).changed() {
+                w.size_pct = Some(pct);
+                changed = true;
             }
         });
         for row in [

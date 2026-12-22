@@ -187,6 +187,24 @@ mod tests {
     }
 
     #[test]
+    fn a_preset_size_saved_by_an_older_version_still_means_the_same() {
+        // Antes del tamaño libre solo existía `size`: "large" tiene que seguir siendo 32 %.
+        let s = parse("[webcam]\nenabled = true\nsize = \"large\"").unwrap();
+        assert_eq!(s.webcam.size_pct, None);
+        assert_eq!(s.webcam.size_percent(), 32);
+    }
+
+    #[test]
+    fn a_free_size_survives_the_disk_and_out_of_range_values_are_clamped() {
+        let s = parse("[webcam]\nsize = \"small\"\nsize_pct = 37").unwrap();
+        assert_eq!(s.webcam.size_percent(), 37);
+        let s = parse("[webcam]\nsize_pct = 200").unwrap();
+        assert_eq!(s.webcam.size_percent(), 45);
+        let s = parse("[webcam]\nsize_pct = 1").unwrap();
+        assert_eq!(s.webcam.size_percent(), 10);
+    }
+
+    #[test]
     fn empty_file_gives_defaults() {
         assert_eq!(parse("").unwrap(), Settings::default());
     }

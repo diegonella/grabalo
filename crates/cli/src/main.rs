@@ -240,7 +240,7 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
             visible: Arc::new(AtomicBool::new(true)),
             shape: PipShape::Circle,
             corner: PipCorner::BottomRight,
-            size: PipSize::Large,
+            fraction: PipSize::Large.fraction(),
         }));
         live_camera = Some(cam);
     }
@@ -252,7 +252,7 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
             visible: Arc::new(AtomicBool::new(true)),
             shape: PipShape::Circle,
             corner: PipCorner::BottomRight,
-            size: PipSize::Large,
+            fraction: PipSize::Large.fraction(),
         }));
         println!("Autotest de PiP: círculo grande abajo a la derecha, frame sintético.");
     }
