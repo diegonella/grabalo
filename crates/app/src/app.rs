@@ -345,6 +345,11 @@ impl GrabaloApp {
                 Event::Stopped { path, stats } => {
                     self.status = Status::Idle;
                     self.message = match stats {
+                        Some(s) if s.audio_dropped > 0 => format!(
+                            "Guardado · {:.1} s · Atención: se perdieron {} fragmentos de audio",
+                            s.duration.as_secs_f64(),
+                            s.audio_dropped
+                        ),
                         Some(s) => format!("Guardado · {:.1} s", s.duration.as_secs_f64()),
                         None => "Guardado".into(),
                     };

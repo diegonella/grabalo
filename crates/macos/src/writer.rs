@@ -55,8 +55,20 @@ pub struct Stats {
     pub mic_buffers: u64,
     /// Buffers que el writer no pudo aceptar a tiempo (input saturado).
     pub dropped: u64,
+    /// De los descartados, cuántos eran de audio. Un frame de video perdido pasa
+    /// desapercibido; un fragmento de audio perdido se escucha como un corte.
+    pub audio_dropped: u64,
     /// Duración efectiva del video, descontadas las pausas.
     pub duration: Duration,
+}
+
+impl State {
+    fn record_drop(&mut self, kind: SampleKind) {
+        self.stats.dropped += 1;
+        if kind != SampleKind::Video {
+            self.stats.audio_dropped += 1;
+        }
+    }
 }
 
 struct State {
@@ -168,8 +180,8 @@ impl MediaWriter {
 
     /// Duración grabada hasta ahora (sin pausas).
     pub fn elapsed(&self) -> Duration {
-        let st = self.state.lock().unwrap();
-        Duration::from_nanos(st.last_end_ns.max(0) as u64)
+        let mut st = self.state.lock().unwrap();
+        Duration::from_nanos(current_end_ns(&mut st).max(0) as u64)
     }
 
     /// Punto de entrada desde el callback de SCK (cola serial).
@@ -209,7 +221,7 @@ impl MediaWriter {
 
         // SAFETY: input válido mientras `st` esté bloqueado.
         if !unsafe { input.isReadyForMoreMediaData() } {
-            st.stats.dropped += 1;
+            st.record_drop(kind);
             return;
         }
 
@@ -217,7 +229,7 @@ impl MediaWriter {
             Ok(b) => b,
             Err(msg) => {
                 tracing::warn!("retiming falló: {msg}");
-                st.stats.dropped += 1;
+                st.record_drop(kind);
                 return;
             }
         };
@@ -225,7 +237,7 @@ impl MediaWriter {
         // SAFETY: buffer válido; el input copia/retiene lo que necesite.
         if !unsafe { input.appendSampleBuffer(&retimed) } {
             tracing::warn!("appendSampleBuffer falló: {}", writer_error(&st.writer));
-            st.stats.dropped += 1;
+            st.record_drop(kind);
             return;
         }
 
@@ -234,8 +246,14 @@ impl MediaWriter {
                 st.stats.video_frames += 1;
                 st.last_end_ns = st.last_end_ns.max(new_pts);
             }
-            SampleKind::SystemAudio => st.stats.audio_buffers += 1,
-            SampleKind::Microphone => st.stats.mic_buffers += 1,
+            SampleKind::SystemAudio => {
+                st.stats.audio_buffers += 1;
+                st.last_end_ns = st.last_end_ns.max(new_pts);
+            }
+            SampleKind::Microphone => {
+                st.stats.mic_buffers += 1;
+                st.last_end_ns = st.last_end_ns.max(new_pts);
+            }
         }
     }
 
@@ -258,6 +276,10 @@ impl MediaWriter {
                 return Err(Error::Av("el writer ya estaba cerrado".into()));
             }
             st.finished = true;
+            // El final es el tiempo real grabado, no el último frame de video:
+            // con la pantalla quieta ScreenCaptureKit no emite frames y, si no,
+            // se descartaría todo el audio posterior.
+            let end_ns = current_end_ns(&mut st);
             // SAFETY: cerramos inputs una sola vez.
             unsafe {
                 st.video.markAsFinished();
@@ -267,12 +289,10 @@ impl MediaWriter {
                 if let Some(i) = &st.microphone {
                     i.markAsFinished();
                 }
-                st.writer.endSessionAtSourceTime(CMTime::new(
-                    st.last_end_ns.max(0) as i64,
-                    1_000_000_000,
-                ));
+                st.writer
+                    .endSessionAtSourceTime(CMTime::new(end_ns.max(0) as i64, 1_000_000_000));
             }
-            st.stats.duration = Duration::from_nanos(st.last_end_ns.max(0) as u64);
+            st.stats.duration = Duration::from_nanos(end_ns.max(0) as u64);
             (st.writer.clone(), st.stats)
         };
 
@@ -402,6 +422,22 @@ pub fn host_now() -> CMTime {
     unsafe { CMClock::host_time_clock().time() }
 }
 
+/// Fin de la sesión: lo que haya llegado más tarde entre el último contenido
+/// escrito y el tiempo real transcurrido (ya sin pausas). `wall` es `None` si
+/// ahora mismo estamos en una pausa: ahí vale lo último escrito.
+fn session_end_ns(last_media_ns: i128, wall_ns: Option<i128>) -> i128 {
+    wall_ns.map_or(last_media_ns, |w| w.max(last_media_ns))
+}
+
+fn current_end_ns(st: &mut State) -> i128 {
+    let rel = cm_ns(host_now()) - st.origin_ns;
+    let wall = (rel > 0)
+        .then(|| st.clock.adjust(Duration::from_nanos(rel as u64)))
+        .flatten()
+        .map(|d| d.as_nanos() as i128);
+    session_end_ns(st.last_end_ns, wall)
+}
+
 fn cm_ns(t: CMTime) -> i128 {
     if !t.flags.contains(CMTimeFlags::Valid) || t.timescale == 0 {
         return 0;
@@ -464,6 +500,28 @@ fn retime(buf: &CMSampleBuffer, delta_ns: i128) -> Result<CFRetained<CMSampleBuf
 
 #[cfg(test)]
 mod tests {
+    use super::session_end_ns;
+
+    #[test]
+    fn a_still_screen_does_not_truncate_the_session() {
+        // 15 s grabados pero el último frame de video fue a los 1,3 s:
+        // el archivo tiene que durar 15 s, no 1,3.
+        let last_frame = 1_300_000_000;
+        let wall = 15_000_000_000;
+        assert_eq!(session_end_ns(last_frame, Some(wall)), wall);
+    }
+
+    #[test]
+    fn the_end_never_goes_before_content_already_written() {
+        // Si el reloj redondea para abajo, no se corta lo ya escrito.
+        assert_eq!(session_end_ns(5_000, Some(4_000)), 5_000);
+    }
+
+    #[test]
+    fn during_a_pause_only_written_content_counts() {
+        assert_eq!(session_end_ns(7_000, None), 7_000);
+    }
+
     use super::*;
 
     #[test]

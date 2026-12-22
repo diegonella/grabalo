@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use grabalo_core::pip::{PipCorner, PipShape, PipSize};
 use grabalo_core::ports::{CaptureTarget, Container, RecordingConfig, RecordingEngine, VideoCodec};
-use grabalo_macos::camera::{SharedCamera, WebcamFeed};
+use grabalo_macos::camera::{self, Camera, SharedCamera, WebcamFeed};
 use grabalo_macos::engine::MacEngine;
 use grabalo_macos::permissions::MediaAccess;
 use grabalo_macos::{content, permissions};
@@ -22,6 +22,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Lista las cámaras conectadas.
+    Cameras,
     /// Muestra el estado de los permisos. Por defecto solo consulta: no
     /// registra la app en Ajustes ni dispara diálogos.
     Doctor {
@@ -69,6 +71,12 @@ enum Cmd {
         /// de cuatro colores (rojo, verde, azul, amarillo) abajo a la derecha.
         #[arg(long)]
         pip_selftest: bool,
+        /// Dibuja la webcam real (abajo a la derecha, círculo grande). Pide el permiso de cámara.
+        #[arg(long, conflicts_with = "pip_selftest")]
+        webcam: bool,
+        /// ID de la cámara (ver `cameras`). Por defecto, la predeterminada.
+        #[arg(long, requires = "webcam")]
+        camera: Option<String>,
     },
 }
 
@@ -77,6 +85,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     permissions::init_window_server();
 
     match Cli::parse().command {
+        Cmd::Cameras => {
+            let cameras = camera::list_cameras();
+            if cameras.is_empty() {
+                println!("No hay cámaras conectadas.");
+            }
+            for c in cameras {
+                println!("{}  {}", c.id, c.name);
+            }
+            Ok(())
+        }
         Cmd::Doctor { request } => {
             let mut screen = permissions::screen_recording_granted();
             if !screen && request {
@@ -139,6 +157,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             pause_at,
             pause_for,
             pip_selftest,
+            webcam,
+            camera,
         } => record(RecordArgs {
             display,
             window,
@@ -151,6 +171,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             pause_at,
             pause_for,
             pip_selftest,
+            webcam,
+            camera,
         }),
     }
 }
@@ -167,6 +189,8 @@ struct RecordArgs {
     pause_at: Option<u64>,
     pause_for: u64,
     pip_selftest: bool,
+    webcam: bool,
+    camera: Option<String>,
 }
 
 fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
@@ -194,6 +218,32 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
     }
 
     let mut engine = MacEngine::new();
+    // La sesión tiene que vivir hasta el final de la grabación: al soltarla se apaga la cámara.
+    let mut live_camera: Option<Camera> = None;
+    if a.webcam {
+        println!("Encendiendo la cámara (puede pedir permiso)...");
+        let cam = Camera::start(a.camera.as_deref())?;
+        let shared = cam.shared();
+        let waited = Instant::now();
+        while shared.frames() == 0 {
+            if waited.elapsed() > Duration::from_secs(8) {
+                return Err("la cámara no entregó ningún frame en 8 s".into());
+            }
+            sleep(Duration::from_millis(50));
+        }
+        println!(
+            "Cámara lista ({} ms hasta el primer frame).",
+            waited.elapsed().as_millis()
+        );
+        engine.set_webcam(Some(WebcamFeed {
+            camera: Arc::clone(&shared),
+            visible: Arc::new(AtomicBool::new(true)),
+            shape: PipShape::Circle,
+            corner: PipCorner::BottomRight,
+            size: PipSize::Large,
+        }));
+        live_camera = Some(cam);
+    }
     if a.pip_selftest {
         let camera = Arc::new(SharedCamera::default());
         camera.push_synthetic_frame(640, 360);
@@ -238,14 +288,23 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
 
     let path = engine.stop()?;
     println!("Listo: {}", path.display());
+    if let Some(cam) = live_camera {
+        let shared = cam.shared();
+        let dims = shared.with_latest(|f| (f.width, f.height));
+        println!("  frames recibidos de la cámara: {}", shared.frames());
+        if let Some((w, h)) = dims {
+            println!("  resolución de la cámara: {w}x{h}");
+        }
+    }
 
     if let Some(s) = engine.last_stats() {
         println!(
-            "  frames de video: {}  audio: {}  mic: {}  descartados: {}  duración: {:.2}s",
+            "  frames de video: {}  audio: {}  mic: {}  descartados: {} (de audio: {})  duración: {:.2}s",
             s.video_frames,
             s.audio_buffers,
             s.mic_buffers,
             s.dropped,
+            s.audio_dropped,
             s.duration.as_secs_f64()
         );
     }
