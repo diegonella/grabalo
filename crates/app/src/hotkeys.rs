@@ -12,8 +12,10 @@ use grabalo_core::settings::HotkeySettings;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyAction {
     /// Empieza a grabar; si ya graba (o cuenta regresiva), detiene.
-    ToggleRecord,
-    TogglePause,
+    Record,
+    Pause,
+    /// Muestra u oculta la webcam sobre el video.
+    Pip,
 }
 
 pub struct Hotkeys {
@@ -22,6 +24,7 @@ pub struct Hotkeys {
     // Ids vigentes, leídos desde el hilo del handler: cambian al re-registrar.
     record_id: Arc<AtomicU32>,
     pause_id: Arc<AtomicU32>,
+    pip_id: Arc<AtomicU32>,
     pub actions: Receiver<HotkeyAction>,
 }
 
@@ -34,18 +37,25 @@ impl Hotkeys {
         let manager = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
         let record_id = Arc::new(AtomicU32::new(0));
         let pause_id = Arc::new(AtomicU32::new(0));
+        let pip_id = Arc::new(AtomicU32::new(0));
         let (tx, actions) = mpsc::channel();
 
-        let (rid, pid) = (Arc::clone(&record_id), Arc::clone(&pause_id));
+        let (rid, pid, wid) = (
+            Arc::clone(&record_id),
+            Arc::clone(&pause_id),
+            Arc::clone(&pip_id),
+        );
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
             // El sistema avisa al apretar Y al soltar: solo nos interesa apretar.
             if event.state != HotKeyState::Pressed {
                 return;
             }
             let action = if event.id == rid.load(Ordering::Relaxed) {
-                HotkeyAction::ToggleRecord
+                HotkeyAction::Record
             } else if event.id == pid.load(Ordering::Relaxed) {
-                HotkeyAction::TogglePause
+                HotkeyAction::Pause
+            } else if event.id == wid.load(Ordering::Relaxed) {
+                HotkeyAction::Pip
             } else {
                 return;
             };
@@ -58,6 +68,7 @@ impl Hotkeys {
             registered: Vec::new(),
             record_id,
             pause_id,
+            pip_id,
             actions,
         };
         hotkeys.apply(settings)?;
@@ -72,11 +83,16 @@ impl Hotkeys {
         let mods = modifiers(settings);
         let record = HotKey::new(Some(mods), code_for(settings.record_key));
         let pause = HotKey::new(Some(mods), code_for(settings.pause_key));
+        let pip = HotKey::new(Some(mods), code_for(settings.pip_key));
 
         let previous = std::mem::take(&mut self.registered);
         let _ = self.manager.unregister_all(&previous);
 
-        for (hk, label) in [(record, settings.record_key), (pause, settings.pause_key)] {
+        for (hk, label) in [
+            (record, settings.record_key),
+            (pause, settings.pause_key),
+            (pip, settings.pip_key),
+        ] {
             if let Err(e) = self.manager.register(hk) {
                 // Volvemos atrás: sin esto el usuario se queda sin atajos por un typo.
                 let _ = self.manager.unregister_all(&self.registered);
@@ -91,6 +107,7 @@ impl Hotkeys {
 
         self.record_id.store(record.id(), Ordering::Relaxed);
         self.pause_id.store(pause.id(), Ordering::Relaxed);
+        self.pip_id.store(pip.id(), Ordering::Relaxed);
         Ok(())
     }
 }
@@ -193,5 +210,6 @@ mod tests {
         let s = HotkeySettings::default();
         assert_eq!(describe(&s, s.record_key), "Ctrl+Opt+R");
         assert_eq!(describe(&s, s.pause_key), "Ctrl+Opt+P");
+        assert_eq!(describe(&s, s.pip_key), "Ctrl+Opt+W");
     }
 }

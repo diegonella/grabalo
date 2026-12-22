@@ -3,6 +3,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align, Layout, RichText};
+use grabalo_core::pip::WebcamSettings;
 use grabalo_core::ports::{
     CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
 };
@@ -11,10 +12,11 @@ use grabalo_macos::content::{DisplayInfo, WindowInfo};
 
 use crate::hotkeys::{self, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
-use crate::recorder::{Cmd, Event, Recorder};
+use crate::recorder::{Cmd, Event, Recorder, WebcamConfig};
 use crate::store;
 use crate::theme;
 use crate::tray::{Tray, TrayAction};
+use crate::webcam_ui::WebcamUi;
 use crate::widgets::{self, Icon};
 
 pub const WINDOW_WIDTH: f32 = 320.0;
@@ -61,6 +63,7 @@ pub struct GrabaloApp {
     recorder: Recorder,
     tray: Option<Tray>,
     hotkeys: Option<Hotkeys>,
+    webcam: WebcamUi,
     status: Status,
     page: Page,
     settings: Settings,
@@ -92,6 +95,10 @@ impl GrabaloApp {
             move || ctx.request_repaint()
         });
         recorder.send(Cmd::ListDisplays);
+        recorder.send(Cmd::ListCameras);
+        if settings.webcam.enabled {
+            recorder.send(Cmd::SetWebcam(Some(webcam_config(&settings.webcam))));
+        }
 
         // Si el tray o los atajos fallan, la app sigue siendo usable desde la ventana.
         let mut problems: Vec<String> = Vec::new();
@@ -119,6 +126,7 @@ impl GrabaloApp {
             recorder,
             tray,
             hotkeys,
+            webcam: WebcamUi::default(),
             status: Status::Idle,
             page: Page::Main,
             settings,
@@ -169,6 +177,16 @@ impl GrabaloApp {
             }
             Err(e) => self.settings_note = format!("No se pudo usar ese atajo: {e}"),
         }
+    }
+
+    /// Le dice al hilo del grabador cómo debe estar la webcam según los ajustes.
+    fn sync_webcam(&self) {
+        let config = self
+            .settings
+            .webcam
+            .enabled
+            .then(|| webcam_config(&self.settings.webcam));
+        self.recorder.send(Cmd::SetWebcam(config));
     }
 
     // ---------------------------------------------------------------- acciones
@@ -311,6 +329,17 @@ impl GrabaloApp {
                     }
                     self.windows = list;
                 }
+                Event::Cameras(list) => self.webcam.set_cameras(list),
+                Event::CameraReady { shared, visible } => self.webcam.on_ready(shared, visible),
+                Event::CameraOff => self.webcam.on_off(),
+                Event::CameraFailed(msg) => {
+                    // Sin cámara no tiene sentido dejarla "activada": el próximo
+                    // arranque volvería a fallar y a pedir el permiso.
+                    self.webcam.on_off();
+                    self.settings.webcam.enabled = false;
+                    self.persist();
+                    self.message = format!("No pude encender la cámara: {msg}");
+                }
                 Event::Started | Event::Resumed => self.status = Status::Recording,
                 Event::Paused => self.status = Status::Paused,
                 Event::Stopped { path, stats } => {
@@ -365,13 +394,18 @@ impl GrabaloApp {
         let pending: Vec<_> = hotkeys.actions.try_iter().collect();
         for action in pending {
             match action {
-                HotkeyAction::ToggleRecord => match self.status {
+                HotkeyAction::Record => match self.status {
                     Status::Idle => self.begin_start(),
                     // Detener también cancela una cuenta regresiva en curso.
                     Status::Countdown | Status::Recording | Status::Paused => self.stop(),
                     Status::Starting | Status::Stopping => {}
                 },
-                HotkeyAction::TogglePause => self.toggle_pause(),
+                HotkeyAction::Pause => self.toggle_pause(),
+                HotkeyAction::Pip => match self.webcam.toggle_visible() {
+                    Some(true) => self.message = "Webcam visible en el video".into(),
+                    Some(false) => self.message = "Webcam oculta en el video".into(),
+                    None => self.message = "La webcam no está activada (Ajustes)".into(),
+                },
             }
         }
     }
@@ -559,6 +593,12 @@ impl GrabaloApp {
             changed = true;
         }
 
+        section(ui, "Webcam");
+        if self.webcam.settings_ui(ui, &mut self.settings.webcam) {
+            changed = true;
+            self.sync_webcam();
+        }
+
         section(ui, "Carpeta de destino");
         ui.label(
             RichText::new(truncate(&self.out_dir().display().to_string(), 42))
@@ -607,6 +647,14 @@ impl GrabaloApp {
             ui.label(RichText::new("Pausar").size(12.0).color(theme::MUTED));
             key_picker(ui, "pause-key", &mut hk.pause_key);
         });
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Mostrar / ocultar webcam")
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
+            key_picker(ui, "pip-key", &mut hk.pip_key);
+        });
         if hk != self.settings.hotkeys {
             match hk.validate() {
                 Ok(()) => self.apply_hotkeys(hk),
@@ -623,6 +671,7 @@ impl GrabaloApp {
                 ..defaults
             };
             self.apply_hotkeys(hk);
+            self.sync_webcam();
             changed = true;
         }
         if !self.settings_note.is_empty() {
@@ -667,6 +716,21 @@ impl GrabaloApp {
         });
 
         self.delay_row(ui);
+
+        if self.webcam.is_active() {
+            ui.horizontal(|ui| {
+                self.webcam.preview(ui, 56.0, self.settings.webcam.shape);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Webcam activa").size(12.5));
+                    let hint = if self.webcam.is_visible() {
+                        "Se verá en el video"
+                    } else {
+                        "Oculta en el video"
+                    };
+                    ui.label(RichText::new(hint).size(11.0).color(theme::MUTED));
+                });
+            });
+        }
 
         ui.add_space(2.0);
         let busy = matches!(self.status, Status::Starting | Status::Countdown);
@@ -724,6 +788,10 @@ impl GrabaloApp {
                 _ => ("Grabando", theme::ACCENT),
             };
             ui.label(RichText::new(status).size(12.0).color(color));
+            if self.webcam.is_active() {
+                ui.add_space(6.0);
+                self.webcam.preview(ui, 64.0, self.settings.webcam.shape);
+            }
             ui.add_space(8.0);
 
             let d = 44.0;
@@ -789,15 +857,15 @@ impl eframe::App for GrabaloApp {
                 }
                 if self.hotkeys.is_some() && self.status == Status::Idle {
                     let h = &self.settings.hotkeys;
-                    ui.label(
-                        RichText::new(format!(
-                            "{} grabar/detener  ·  {} pausar",
-                            hotkeys::describe(h, h.record_key),
-                            hotkeys::describe(h, h.pause_key)
-                        ))
-                        .size(10.5)
-                        .color(theme::MUTED),
+                    let mut hint = format!(
+                        "{} grabar/detener  ·  {} pausar",
+                        hotkeys::describe(h, h.record_key),
+                        hotkeys::describe(h, h.pause_key)
                     );
+                    if self.webcam.is_active() {
+                        hint.push_str(&format!("  ·  {} webcam", hotkeys::describe(h, h.pip_key)));
+                    }
+                    ui.label(RichText::new(hint).size(10.5).color(theme::MUTED));
                 }
                 if self.status == Status::Idle && link(ui, "Ajustes", theme::MUTED).clicked() {
                     self.page = Page::Settings;
@@ -823,6 +891,15 @@ impl eframe::App for GrabaloApp {
         if recording {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+}
+
+fn webcam_config(w: &WebcamSettings) -> WebcamConfig {
+    WebcamConfig {
+        device_id: w.device_id.clone(),
+        shape: w.shape,
+        corner: w.corner,
+        size: w.size,
     }
 }
 

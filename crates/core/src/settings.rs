@@ -25,6 +25,8 @@ pub struct HotkeySettings {
     pub record_key: char,
     /// Letra A–Z que pausa/reanuda.
     pub pause_key: char,
+    /// Letra A–Z que muestra u oculta la webcam durante la grabación.
+    pub pip_key: char,
 }
 
 impl Default for HotkeySettings {
@@ -36,6 +38,7 @@ impl Default for HotkeySettings {
             shift: false,
             record_key: 'R',
             pause_key: 'P',
+            pip_key: 'W',
         }
     }
 }
@@ -51,19 +54,35 @@ impl HotkeySettings {
         if !self.has_modifier() {
             return Err("Elegí al menos un modificador (Ctrl, Opt, Cmd o Shift)");
         }
-        if !self.record_key.is_ascii_uppercase() || !self.pause_key.is_ascii_uppercase() {
+        let keys = [self.record_key, self.pause_key, self.pip_key];
+        if !keys.iter().all(char::is_ascii_uppercase) {
             return Err("Las teclas deben ser letras de la A a la Z");
         }
-        if self.record_key == self.pause_key {
-            return Err("Grabar y pausar no pueden usar la misma tecla");
+        if keys[0] == keys[1] || keys[0] == keys[2] || keys[1] == keys[2] {
+            return Err("Cada acción necesita una tecla distinta");
         }
         Ok(())
     }
 
     /// Normaliza (minúsculas → mayúsculas) y, si aun así no es válido, vuelve al default.
+    ///
+    /// Un archivo guardado ANTES de existir el atajo de la webcam puede tener
+    /// grabar o pausar en la tecla que hoy es el default de la webcam. En ese
+    /// caso se mueve solo la tecla nueva a una libre: no se pisan las que el
+    /// usuario eligió ni se reinicia todo el conjunto.
     pub fn sanitized(mut self) -> Self {
         self.record_key = self.record_key.to_ascii_uppercase();
         self.pause_key = self.pause_key.to_ascii_uppercase();
+        self.pip_key = self.pip_key.to_ascii_uppercase();
+        if self.pip_key == self.record_key || self.pip_key == self.pause_key {
+            if let Some(free) = ['W', 'M', 'V', 'C', 'B', 'N']
+                .into_iter()
+                .chain('A'..='Z')
+                .find(|k| *k != self.record_key && *k != self.pause_key)
+            {
+                self.pip_key = free;
+            }
+        }
         if self.validate().is_ok() {
             self
         } else {
@@ -154,6 +173,46 @@ mod tests {
             ..HotkeySettings::default()
         };
         assert!(same.validate().is_err());
+    }
+
+    #[test]
+    fn the_webcam_key_must_differ_from_the_others() {
+        for (record, pause, pip) in [('R', 'P', 'R'), ('R', 'P', 'P'), ('W', 'W', 'W')] {
+            let h = HotkeySettings {
+                record_key: record,
+                pause_key: pause,
+                pip_key: pip,
+                ..HotkeySettings::default()
+            };
+            assert!(
+                h.validate().is_err(),
+                "{record}{pause}{pip} debería ser inválido"
+            );
+        }
+        let ok = HotkeySettings {
+            pip_key: 'M',
+            ..HotkeySettings::default()
+        };
+        assert!(ok.validate().is_ok());
+    }
+
+    #[test]
+    fn a_colliding_webcam_key_moves_instead_of_resetting_everything() {
+        // Alguien que ya usaba 'W' para grabar y 'H' para pausar.
+        let h = HotkeySettings {
+            record_key: 'W',
+            pause_key: 'H',
+            ..HotkeySettings::default()
+        }
+        .sanitized();
+        assert_eq!(
+            (h.record_key, h.pause_key),
+            ('W', 'H'),
+            "sus elecciones se conservan"
+        );
+        assert_ne!(h.pip_key, 'W');
+        assert_ne!(h.pip_key, 'H');
+        assert!(h.validate().is_ok());
     }
 
     #[test]

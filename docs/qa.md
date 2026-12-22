@@ -48,3 +48,19 @@ Esperado: `hevc` dentro de un `.mov`.
 
 ## 5. Archivo existente
 Repetir el comando 1 con el mismo `--out`: debe fallar con "ya existe", sin pisar nada.
+
+## Webcam (PiP)
+
+Requiere cámara y el permiso de **Cámara**. Lo que ya se verifica sin cámara: `grabalo-cli record --pip-selftest` dibuja un frame sintético de cuatro colores y se comprueba en el MP4 que cada color cae en el píxel que predice la geometría.
+
+- [ ] Ajustes → Webcam: activar. Aparece el diálogo de Cámara la primera vez; al aceptar, el panel muestra la vista previa (círculo, 56 pt) con "Webcam activa".
+- [ ] Rechazar el permiso: el panel avisa, la opción vuelve a quedar desactivada y no vuelve a pedir en el próximo arranque.
+- [ ] Cambiar forma (círculo/cuadrado), tamaño y esquina: la vista previa cambia de forma al instante; la cámara **no** se reinicia (el punto verde no parpadea).
+- [ ] Con más de una cámara conectada aparece el selector; elegir otra cambia la imagen.
+- [ ] Grabar pantalla completa: en el MP4 el PiP está en la esquina elegida, con el mismo recorte que la vista previa.
+- [ ] Repetir en modo **Ventana** y en modo **Área** (el PiP va dentro del frame grabado, no de la pantalla).
+- [ ] `Ctrl+Opt+W` durante la grabación oculta el PiP (la vista previa dice "Oculta") y volver a apretarlo lo muestra; el video lo refleja desde ese instante.
+- [ ] Pausar y reanudar con la webcam activa no deja un frame congelado ni un salto de imagen.
+- [ ] Desactivar la webcam en Ajustes apaga el punto verde de la cámara.
+- [ ] Cerrar Grabalo con la webcam activa apaga la cámara.
+- [ ] Abrir un `settings.toml` anterior a esta versión: carga sin errores y la webcam queda desactivada.

@@ -6,14 +6,16 @@
 //! solo le manda comandos y lee eventos por canales: la interfaz nunca se traba.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use grabalo_core::pip::{PipCorner, PipShape, PipSize};
 use grabalo_core::ports::{CaptureTarget, RecordingConfig, RecordingEngine};
 use grabalo_core::session::State;
+use grabalo_macos::camera::{self, Camera, CameraInfo, SharedCamera, WebcamFeed};
 use grabalo_macos::content::{self, DisplayInfo, WindowInfo};
 use grabalo_macos::engine::MacEngine;
 use grabalo_macos::writer::Stats;
@@ -31,6 +33,20 @@ pub enum Cmd {
     ListDisplays,
     /// Consulta las ventanas grabables.
     ListWindows,
+    /// Consulta las cámaras conectadas.
+    ListCameras,
+    /// Enciende (o reconfigura) la webcam; `None` la apaga. Si hace falta pedir
+    /// el permiso, este comando espera la respuesta del usuario.
+    SetWebcam(Option<WebcamConfig>),
+}
+
+/// Cómo se dibuja la webcam y cuál usar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebcamConfig {
+    pub device_id: Option<String>,
+    pub shape: PipShape,
+    pub corner: PipCorner,
+    pub size: PipSize,
 }
 
 #[derive(Debug)]
@@ -52,6 +68,14 @@ pub enum Event {
         reason: String,
     },
     Failed(String),
+    Cameras(Vec<CameraInfo>),
+    /// La webcam está encendida. `visible` se puede cambiar en plena grabación.
+    CameraReady {
+        shared: Arc<SharedCamera>,
+        visible: Arc<AtomicBool>,
+    },
+    CameraOff,
+    CameraFailed(String),
 }
 
 pub struct Recorder {
@@ -93,11 +117,12 @@ impl Recorder {
 
 fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wake: impl Fn()) {
     let mut engine = MacEngine::new();
+    let mut webcam = WebcamState::default();
 
     loop {
         match cmd_rx.recv_timeout(Duration::from_millis(250)) {
             Ok(cmd) => {
-                let event = handle(&mut engine, cmd);
+                let event = handle(&mut engine, &mut webcam, cmd);
                 elapsed.store(engine.elapsed().as_millis() as u64, Ordering::Relaxed);
                 let _ = ev_tx.send(event);
                 wake();
@@ -132,8 +157,10 @@ fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wak
     }
 }
 
-fn handle(engine: &mut MacEngine, cmd: Cmd) -> Event {
+fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
     match cmd {
+        Cmd::ListCameras => Event::Cameras(camera::list_cameras()),
+        Cmd::SetWebcam(config) => webcam.apply(engine, config),
         Cmd::ListWindows => match content::list_windows() {
             Ok(windows) => Event::Windows(windows),
             Err(e) => Event::Failed(e.to_string()),
@@ -180,5 +207,63 @@ fn handle(engine: &mut MacEngine, cmd: Cmd) -> Event {
             },
             Err(e) => Event::Failed(e.to_string()),
         },
+    }
+}
+
+/// La cámara vive en este hilo porque sus objetos de AVFoundation no son `Send`.
+struct WebcamState {
+    camera: Option<Camera>,
+    device_id: Option<String>,
+    /// Compartida con la UI: el atajo la cambia sin pasar por este hilo.
+    visible: Arc<AtomicBool>,
+}
+
+impl Default for WebcamState {
+    fn default() -> Self {
+        Self {
+            camera: None,
+            device_id: None,
+            visible: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
+
+impl WebcamState {
+    fn apply(&mut self, engine: &mut MacEngine, config: Option<WebcamConfig>) -> Event {
+        let Some(config) = config else {
+            self.camera = None; // soltar la sesión apaga la cámara
+            engine.set_webcam(None);
+            return Event::CameraOff;
+        };
+
+        // Solo se reinicia la cámara si hace falta: cambiar forma o esquina no la apaga.
+        if self.camera.is_none() || self.device_id != config.device_id {
+            self.camera = None;
+            match Camera::start(config.device_id.as_deref()) {
+                Ok(camera) => {
+                    self.camera = Some(camera);
+                    self.device_id = config.device_id.clone();
+                }
+                Err(e) => {
+                    engine.set_webcam(None);
+                    return Event::CameraFailed(e.to_string());
+                }
+            }
+        }
+        let Some(camera) = &self.camera else {
+            return Event::CameraOff;
+        };
+        let shared = camera.shared();
+        engine.set_webcam(Some(WebcamFeed {
+            camera: Arc::clone(&shared),
+            visible: Arc::clone(&self.visible),
+            shape: config.shape,
+            corner: config.corner,
+            size: config.size,
+        }));
+        Event::CameraReady {
+            shared,
+            visible: Arc::clone(&self.visible),
+        }
     }
 }

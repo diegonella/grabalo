@@ -19,6 +19,7 @@ pub enum Icon {
     Area,
     Speaker,
     Mic,
+    Camera,
 }
 
 /// Selector de opción exclusiva (estilo "segmented control"), con ícono.
@@ -245,6 +246,17 @@ pub fn draw_icon(p: &Painter, icon: Icon, c: Pos2, r: f32, color: Color32) {
                 let pts = arc(c + vec2(r * 0.15, 0.0), radius, -0.7, 0.7, 8);
                 p.add(Shape::line(pts, line));
             }
+        }
+        Icon::Camera => {
+            // Cuerpo + visor superior + lente.
+            let body = Rect::from_center_size(c + vec2(0.0, r * 0.1), vec2(r * 2.1, r * 1.5));
+            p.rect_stroke(body, Rounding::same(2.5), line);
+            let bump = Rect::from_min_max(
+                pos2(c.x - r * 0.55, body.top() - r * 0.3),
+                pos2(c.x + r * 0.15, body.top()),
+            );
+            p.rect_filled(bump, Rounding::same(1.5), color);
+            p.circle_stroke(c + vec2(0.0, r * 0.1), r * 0.45, line);
         }
         Icon::Mic => {
             let cap = Rect::from_center_size(c + vec2(0.0, -r * 0.35), vec2(r * 0.95, r * 1.45));

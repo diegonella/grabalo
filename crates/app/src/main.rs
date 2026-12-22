@@ -6,6 +6,7 @@ mod recorder;
 mod store;
 mod theme;
 mod tray;
+mod webcam_ui;
 mod widgets;
 
 fn main() -> eframe::Result {

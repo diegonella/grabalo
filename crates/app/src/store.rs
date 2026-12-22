@@ -163,6 +163,24 @@ mod tests {
     }
 
     #[test]
+    fn hotkeys_saved_before_the_webcam_key_existed_still_load() {
+        // Archivo de la versión con dos atajos: solo conoce record_key y pause_key.
+        let s = parse("[hotkeys]\nrecord_key = \"G\"\npause_key = \"H\"\n").unwrap();
+        assert_eq!((s.hotkeys.record_key, s.hotkeys.pause_key), ('G', 'H'));
+        assert_eq!(
+            s.hotkeys.pip_key, 'W',
+            "la tecla nueva toma su valor por defecto"
+        );
+    }
+
+    #[test]
+    fn a_saved_record_key_that_collides_with_the_new_default_keeps_the_users_choice() {
+        let s = parse("[hotkeys]\nrecord_key = \"W\"\npause_key = \"H\"\n").unwrap();
+        assert_eq!((s.hotkeys.record_key, s.hotkeys.pause_key), ('W', 'H'));
+        assert!(s.hotkeys.validate().is_ok());
+    }
+
+    #[test]
     fn old_files_without_webcam_section_keep_it_disabled() {
         let s = parse("fps = 60").unwrap();
         assert!(!s.webcam.enabled);
