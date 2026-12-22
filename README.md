@@ -1,105 +1,109 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="Ícono de Grabalo">
+  <img src="docs/icon.png" width="128" height="128" alt="Grabalo icon">
 </p>
 
 <h1 align="center">Grabalo</h1>
 
 <p align="center">
-  <b>Grabador de pantalla nativo para macOS, escrito en Rust.</b><br>
-  Liviano, sin Electron, sin ffmpeg. Pantalla, ventana o área, con audio del sistema y micrófono.
+  <b>A native screen recorder for macOS, written in Rust.</b><br>
+  Light on your Mac: no Electron, no ffmpeg. Screen, window or area, with system audio and microphone.
 </p>
 
 <p align="center">
-  <a href="#instalación">Instalación</a>
+  <b>English</b> · <a href="README.es.md">Español</a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a>
   &nbsp;·&nbsp;
-  <a href="docs/BENCHMARKS.md">Cómo medimos</a>
+  <a href="docs/BENCHMARKS.md">How we measured</a>
   &nbsp;·&nbsp;
-  <a href="docs/qa.md">Checklist de QA</a>
+  <a href="docs/qa.md">QA checklist (in Spanish)</a>
 </p>
 
 > [!NOTE]
-> Grabalo está en desarrollo temprano. Lo que figura en **Funciones** existe hoy; lo de la **Hoja de ruta** todavía no. El aviso de corte automático y los atajos configurables tienen tests de lógica pero poca prueba manual: si algo falla, abrí un issue.
+> Grabalo is in early development. What is under **Features** exists today; what is under the **Roadmap** does not yet. The automatic stop notice and the configurable hotkeys have logic tests but little manual testing: if something fails, please open an issue.
 
-## Funciones
+## Features
 
-- **Tres modos de captura**: pantalla completa, una **ventana** específica, o un **área** que dibujás con el mouse (con un botón *Grabar* visible, también Enter o doble clic).
-- **Audio**: del sistema y micrófono, en pistas separadas dentro del mismo archivo.
-- **Pausa y reanudación** reales: el video no tiene el hueco, se recorta la pausa.
-- **Cuenta regresiva** opcional (3, 5 o 10 s).
-- **Atajos globales** configurables que funcionan con cualquier app en primer plano (por defecto `Ctrl+Opt+R` graba/detiene y `Ctrl+Opt+P` pausa).
-- **Menu bar**: ícono en la barra con grabar, pausar, detener y abrir carpeta.
-- **Formatos**: H.264 o HEVC, MP4 o MOV, a 24, 30 o 60 fps. Se codifica con `AVAssetWriter`, que usa el encoder de Apple (por hardware cuando el sistema lo permite).
-- **No se graba a sí misma**: el panel y el selector de área quedan fuera del video.
-- **Avisa si la grabación se corta sola** (por ejemplo, si cerrás la ventana que estás grabando) y conserva lo grabado hasta ese momento.
-- **Ajustes** que se recuerdan: carpeta de destino, calidad, cursor, atajos. Si el archivo se corrompe, arranca con valores por defecto y guarda una copia.
+- **Three capture modes**: the full screen, a specific **window**, or an **area** you draw with the mouse (with a visible *Record* button; Enter or a double click also work).
+- **Audio**: system audio and microphone, as separate tracks in the same file.
+- **Real pause and resume**: the paused span is cut out of the video, no gap.
+- **Optional countdown** (3, 5 or 10 s).
+- **Global hotkeys**, configurable, that work while any other app is focused (by default `Ctrl+Opt+R` records/stops and `Ctrl+Opt+P` pauses).
+- **Menu bar**: a status item with record, pause, stop and open folder.
+- **Formats**: H.264 or HEVC, MP4 or MOV, at 24, 30 or 60 fps. Encoded with `AVAssetWriter`, which uses Apple's encoder (in hardware when the system allows it).
+- **It never records itself**: its panel and the area selector stay out of the video.
+- **It tells you if a recording stops on its own** (for example, if you close the window you are recording) and keeps what was recorded up to that point.
+- **Settings that stick**: output folder, quality, cursor, hotkeys. If the settings file gets corrupted, it starts with defaults and keeps a backup copy.
 
-## Liviana por diseño
+## Light by design
 
-Grabalo contra **Movavi Screen Recorder** 24.8.3, grabando la pantalla completa con audio del sistema:
+Grabalo vs **Movavi Screen Recorder** 24.8.3, recording the full screen with system audio:
 
-|                      | Grabalo        | Movavi          | Grabalo usa |
-| -------------------- | -------------- | --------------- | ----------- |
-| CPU (un núcleo)      | **5,1 %**      | 19,7 %          | 74 % menos  |
-| Memoria              | **62 MB**      | 163 MB          | 62 % menos  |
-| Resolución grabada   | 3024 × 1964    | ≈ 1512 × 982    | 4× píxeles  |
+|                      | Grabalo        | Movavi          | Grabalo uses |
+| -------------------- | -------------- | --------------- | ------------ |
+| CPU (one core)       | **5.1 %**      | 19.7 %          | 74 % less    |
+| Memory               | **62 MB**      | 163 MB          | 62 % less    |
+| Recorded resolution  | 3024 × 1964    | ≈ 1512 × 982    | 4× the pixels |
 
-<sub>Apple M5, macOS 26.5. Promedio de 3 corridas de 15 s cada una (CPU con `ps`, 100 % = un núcleo; Grabalo 4,8–5,4 %, Movavi 19,5–19,8 %). Grabalo: build release, H.264 a 30 fps, resolución Retina nativa. Movavi: 25 fps, *Scale down Retina* y *SuperSpeed* activados.</sub>
+<sub>Apple M5, macOS 26.5. Average of 3 runs of 15 s each (CPU from `ps`, 100 % = one core; Grabalo 4.8–5.4 %, Movavi 19.5–19.8 %). Grabalo: release build, H.264 at 30 fps, native Retina resolution. Movavi: 25 fps, *Scale down Retina* and *SuperSpeed* turned on.</sub>
 
-**Leé esto antes de citar los números.** Son honestos, pero tienen límites:
+**Read this before quoting the numbers.** They are honest, but they have limits:
 
-- **Escena casi estática.** ScreenCaptureKit solo entrega frames cuando la pantalla cambia; en la prueba, Grabalo escribió ~13 fps efectivos. Con contenido en movimiento constante (un video, una animación) el CPU de Grabalo sube. No medimos todavía ese caso.
-- **Un solo equipo y una sola escena.** Con otro hardware o contenido los resultados van a variar.
-- **Movavi varió entre mediciones**: una corrida anterior, con otra actividad en pantalla, dio 32 % de CPU y 355 MB. Usamos las tres corridas estables, que son las más favorables a Movavi.
-- Mediciones hechas con el script [`scripts/bench.sh`](scripts/bench.sh). Los datos crudos y cómo repetirlas están en [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Si tus resultados difieren, abrí un issue.
+- **Nearly static scene.** ScreenCaptureKit only delivers frames when the screen changes; in this test Grabalo wrote ~13 effective fps. With constantly moving content (a video, an animation) Grabalo's CPU goes up. We have not measured that case yet.
+- **One machine, one scene.** Other hardware or content will give different results.
+- **Movavi varied between measurements**: an earlier run, with different activity on screen, gave 32 % CPU and 355 MB. We used the three stable runs, which are the most favorable to Movavi.
+- Measured with the [`scripts/bench.sh`](scripts/bench.sh) script. Raw data and how to repeat the runs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). If your results differ, please open an issue.
 
-## Instalación
+## Install
 
-Todavía no hay binarios publicados. Compilá desde el código fuente.
+There are no prebuilt binaries yet. Build from source.
 
-Requisitos: **macOS** y [Rust](https://rustup.rs) 1.90 o superior. Pensada para macOS 15+ (el micrófono usa ScreenCaptureKit); probada únicamente en **macOS 26.5 con Apple Silicon**.
+Requirements: **macOS** and [Rust](https://rustup.rs) 1.90 or newer. Designed for macOS 15+ (the microphone goes through ScreenCaptureKit); tested only on **macOS 26.5 with Apple Silicon**.
 
 ```sh
 git clone https://github.com/diegonella/grabalo && cd grabalo
 cargo run --release -p grabalo
 ```
 
-Para generar un `Grabalo.app` con ícono: `scripts/bundle.sh`.
+To build a `Grabalo.app` with its icon: `scripts/bundle.sh`.
 
-### Permisos
+### Permissions
 
-La primera vez macOS te va a pedir **Grabación de pantalla** y, si activás el micrófono, **Micrófono**. Si la grabación falla con un error de permisos, revisá *Ajustes del Sistema → Privacidad y seguridad*. El permiso se asigna a la app desde la que ejecutaste Grabalo (por ejemplo, tu terminal).
+The first time, macOS will ask for **Screen Recording** and, if you turn the microphone on, **Microphone**. If recording fails with a permissions error, check *System Settings → Privacy & Security*. The permission is granted to the app you launched Grabalo from (for example, your terminal).
 
-También hay una herramienta de línea de comandos para diagnosticar y grabar sin interfaz:
+There is also a command-line tool to diagnose permissions and record without a UI:
 
 ```sh
-cargo run -p grabalo-cli -- doctor --request   # estado de permisos
-cargo run -p grabalo-cli -- windows            # ventanas disponibles
-cargo run -p grabalo-cli -- record --out prueba.mp4 --duration 5 --system-audio
+cargo run -p grabalo-cli -- doctor --request   # permission status
+cargo run -p grabalo-cli -- windows            # available windows
+cargo run -p grabalo-cli -- record --out test.mp4 --duration 5 --system-audio
 ```
 
-## Arquitectura
+## Architecture
 
-Workspace de Cargo con arquitectura hexagonal:
+A Cargo workspace with a hexagonal architecture:
 
-| Crate | Responsabilidad |
+| Crate | Responsibility |
 | --- | --- |
-| `grabalo-core` | Dominio puro, sin macOS: máquina de estados de la sesión, reloj de pausa, ajustes y puertos. |
-| `grabalo-macos` | Adaptadores: ScreenCaptureKit, `AVAssetWriter`, permisos TCC. |
-| `grabalo-cli` | Herramienta de línea de comandos sobre el motor. |
-| `grabalo` | App de menu bar con egui. |
+| `grabalo-core` | Pure domain, no macOS: session state machine, pause clock, settings and ports. |
+| `grabalo-macos` | Adapters: ScreenCaptureKit, `AVAssetWriter`, TCC permissions. |
+| `grabalo-cli` | Command-line tool on top of the engine. |
+| `grabalo` | Menu bar app built with egui. |
 
-El pipeline es `SCStream → CMSampleBuffer → AVAssetWriter` propio (no `SCRecordingOutput`), porque hace falta controlar los timestamps para poder pausar.
+The pipeline is `SCStream → CMSampleBuffer → our own AVAssetWriter` (not `SCRecordingOutput`), because we need control over the timestamps to be able to pause.
 
-## Hoja de ruta
+## Roadmap
 
-Pendiente, en este orden aproximado: webcam flotante, dibujo sobre la pantalla, capturas de pantalla y captura con scroll, programador de grabaciones, editor de recorte y exportación (GIF, M4A).
+Pending, in rough order: a floating webcam overlay, drawing on screen, screenshots and scrolling capture, a recording scheduler, and a trim editor with export (GIF, M4A).
 
-## Agradecimientos y aclaraciones
+## Thanks and disclaimers
 
-Grabalo es un proyecto **independiente**. No tiene relación, afiliación ni respaldo de Movavi, y no comparte código, íconos ni recursos con ningún otro producto. *Movavi* y *Movavi Screen Recorder* son marcas de sus respectivos dueños, y se mencionan solo para describir con qué se hizo la comparación de consumo.
+Grabalo is an **independent** project. It has no relationship, affiliation or endorsement with Movavi, and shares no code, icons or assets with any other product. *Movavi* and *Movavi Screen Recorder* are trademarks of their respective owners, mentioned only to describe what the resource comparison was run against.
 
-Las funciones de Grabalo se inspiran en lo que hacen grabadores de pantalla como ese, y el formato de este README, en el de [Midulive](https://github.com/midudev/midulive).
+Grabalo's features are inspired by what screen recorders like that one do, and this README's layout by [Midulive](https://github.com/midudev/midulive)'s.
 
-## Licencia
+## License
 
-[GNU GPL v3](LICENSE). Si distribuís una versión modificada, tiene que seguir siendo software libre bajo la misma licencia.
+[GNU GPL v3](LICENSE). If you distribute a modified version, it must remain free software under the same license.

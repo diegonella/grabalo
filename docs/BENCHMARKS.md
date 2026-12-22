@@ -1,41 +1,43 @@
-# Cómo se midió el consumo
+# How resource usage was measured
 
-Todo es reproducible con [`scripts/bench.sh`](../scripts/bench.sh).
+**English** · [Español](BENCHMARKS.es.md)
 
-## Entorno
+Everything is reproducible with [`scripts/bench.sh`](../scripts/bench.sh).
+
+## Environment
 
 - Apple M5, macOS 26.5.
-- Grabalo: build `--release`, H.264, 30 fps, 3024×1964 (Retina nativo), audio del sistema.
-- Movavi Screen Recorder 24.8.3: 25 fps, *Scale down Retina video recordings* activado, *SuperSpeed conversion* activado, pantalla completa.
-- Una sola aplicación grabando a la vez. Pantalla casi quieta (escritorio con un editor y una terminal).
+- Grabalo: `--release` build, H.264, 30 fps, 3024×1964 (native Retina), system audio.
+- Movavi Screen Recorder 24.8.3: 25 fps, *Scale down Retina video recordings* on, *SuperSpeed conversion* on, full screen.
+- Only one application recording at a time. Nearly still screen (a desktop with an editor and a terminal).
 
-## Método
+## Method
 
 ```sh
-# con la app ya grabando (comprobá que el archivo de salida esté creciendo):
+# with the app already recording (check that the output file keeps growing):
 scripts/bench.sh grabalo 15          # Grabalo
 scripts/bench.sh ScreenRecorder 15   # Movavi
 ```
 
-El script muestrea `ps -o %cpu,rss` cada segundo y reporta promedio y pico. `%CPU` es relativo a **un** núcleo (100 % = un núcleo completo). Repetimos 3 veces cada una.
+The script samples `ps -o %cpu,rss` once a second and reports the average and the peak. `%CPU` is relative to **one** core (100 % = one full core). Each app was measured 3 times.
 
-## Datos crudos
+## Raw data
 
-| Corrida | Grabalo CPU | Grabalo RAM | Movavi CPU | Movavi RAM |
+| Run | Grabalo CPU | Grabalo RAM | Movavi CPU | Movavi RAM |
 | --- | --- | --- | --- | --- |
-| 1 | 5,4 % | 64 MB | 19,5 % | 163 MB |
-| 2 | 5,1 % | 62 MB | 19,7 % | 163 MB |
-| 3 | 4,8 % | 61 MB | 19,8 % | 163 MB |
+| 1 | 5.4 % | 64 MB | 19.5 % | 163 MB |
+| 2 | 5.1 % | 62 MB | 19.7 % | 163 MB |
+| 3 | 4.8 % | 61 MB | 19.8 % | 163 MB |
 
-Grabalo en reposo (sin grabar): 0,0 % de CPU, 52–95 MB.
+Grabalo idle (not recording): 0.0 % CPU, 52–95 MB.
 
-Archivo resultante de Grabalo: H.264 3024×1964, AAC, 91 s, 3,55 Mbps, **~13 fps efectivos** (frame rate variable: la pantalla casi no cambiaba).
+Resulting Grabalo file: H.264 3024×1964, AAC, 91 s, 3.55 Mbps, **~13 effective fps** (variable frame rate: the screen barely changed).
 
-## Limitaciones conocidas
+## Known limitations
 
-1. **ScreenCaptureKit emite frames solo cuando algo cambia.** Una escena estática produce menos frames que una con movimiento y, por lo tanto, menos trabajo de codificación. No sabemos cuántos frames produjo Movavi.
-2. **No se midió una escena con movimiento constante** (video, animación). Es la prueba que falta y la más exigente.
-3. **Movavi varió entre mediciones.** Una corrida anterior, con otra actividad en pantalla, dio 32 % de CPU y 355 MB de RAM; no se incluyó en la tabla.
-4. Un solo equipo. No se midió GPU ni energía.
-5. Las resoluciones difieren por la opción *Scale down Retina* de Movavi: Grabalo codifica 4 veces más píxeles.
-6. Una de las primeras tres corridas de Grabalo se descartó porque la app no estaba grabando (solo en reposo); está documentado para que no se repita ese error: **verificá siempre que el archivo crezca antes de medir**.
+1. **ScreenCaptureKit only emits frames when something changes.** A static scene produces fewer frames than a moving one and therefore less encoding work. We do not know how many frames Movavi produced.
+2. **A constantly moving scene (video, animation) was not measured.** It is the missing test, and the most demanding one.
+3. **Movavi varied between measurements.** An earlier run, with different activity on screen, gave 32 % CPU and 355 MB RAM; it is not in the table.
+4. One machine only. GPU and energy were not measured.
+5. The resolutions differ because of Movavi's *Scale down Retina* option: Grabalo encodes 4 times the pixels.
+6. One of the first three Grabalo runs was discarded because the app was not recording (only idle). It is documented so the mistake is not repeated: **always check that the output file is growing before measuring**.
