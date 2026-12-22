@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2D36"/>
+      <stop offset="1" stop-color="#101216"/>
+    </linearGradient>
+    <radialGradient id="dot" cx="0.38" cy="0.32" r="0.9">
+      <stop offset="0" stop-color="#FF8A90"/>
+      <stop offset="0.55" stop-color="#FF4B55"/>
+      <stop offset="1" stop-color="#D9303B"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FF4B55" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#FF4B55" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Silueta estándar de ícono macOS: 824 px centrados en un lienzo de 1024 -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
+  <!-- Visor: cuatro esquinas -->
+  <g fill="none" stroke="#F2F3F5" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M284 400 V324 a40 40 0 0 1 40 -40 H400"/>
+    <path d="M624 284 H700 a40 40 0 0 1 40 40 V400"/>
+    <path d="M740 624 V700 a40 40 0 0 1 -40 40 H624"/>
+    <path d="M400 740 H324 a40 40 0 0 1 -40 -40 V624"/>
+  </g>
+  <!-- Punto de grabación -->
+  <circle cx="512" cy="512" r="190" fill="url(#glow)"/>
+  <circle cx="512" cy="512" r="104" fill="url(#dot)"/>
+</svg>

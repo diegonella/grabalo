@@ -19,6 +19,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/target/release/$BIN" "$APP/Contents/MacOS/capturo"
 cp "$ROOT/resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 if security find-identity -v -p codesigning | grep -q "$IDENTITY"; then
   codesign --force --deep --sign "$IDENTITY" "$APP"
