@@ -4,6 +4,7 @@ description = "Adapters de macOS para grabalo (ScreenCaptureKit, AVFoundation, p
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]

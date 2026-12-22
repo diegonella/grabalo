@@ -4,6 +4,7 @@ description = "CLI de grabalo: valida el motor de grabación sin UI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [[bin]]
