@@ -4,6 +4,7 @@
 //! Define *qué* queremos hacer (`ports`) y *cuándo* es válido hacerlo
 //! (`session`). El *cómo* vive en los adapters (`grabalo-macos`).
 
+pub mod pip;
 pub mod ports;
 pub mod session;
 pub mod settings;

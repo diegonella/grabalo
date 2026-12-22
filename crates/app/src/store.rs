@@ -99,6 +99,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use grabalo_core::pip::{PipCorner, PipShape, PipSize};
     use grabalo_core::ports::{Container, VideoCodec};
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -142,6 +143,29 @@ mod tests {
 
         let text = render(&s).unwrap();
         assert_eq!(parse(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn webcam_settings_round_trip_with_stable_names_on_disk() {
+        let mut s = Settings::default();
+        s.webcam.enabled = true;
+        s.webcam.shape = PipShape::Square;
+        s.webcam.corner = PipCorner::TopLeft;
+        s.webcam.size = PipSize::Large;
+        s.webcam.device_id = Some("camara-123".into());
+
+        let text = render(&s).unwrap();
+        // Estos nombres quedan en archivos de usuarios: no pueden cambiar sin migración.
+        assert!(text.contains("corner = \"top_left\""), "{text}");
+        assert!(text.contains("shape = \"square\""), "{text}");
+        assert!(text.contains("size = \"large\""), "{text}");
+        assert_eq!(parse(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn old_files_without_webcam_section_keep_it_disabled() {
+        let s = parse("fps = 60").unwrap();
+        assert!(!s.webcam.enabled);
     }
 
     #[test]

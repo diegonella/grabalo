@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::pip::WebcamSettings;
 use crate::ports::{Container, VideoCodec};
 
 pub const FPS_CHOICES: [u32; 3] = [24, 30, 60];
@@ -85,6 +86,7 @@ pub struct Settings {
     pub microphone: bool,
     pub delay_secs: u32,
     pub hotkeys: HotkeySettings,
+    pub webcam: WebcamSettings,
 }
 
 impl Default for Settings {
@@ -99,6 +101,7 @@ impl Default for Settings {
             microphone: false,
             delay_secs: 0,
             hotkeys: HotkeySettings::default(),
+            webcam: WebcamSettings::default(),
         }
     }
 }
