@@ -103,6 +103,8 @@ pub struct Settings {
     /// Últimas opciones usadas: se recuerdan entre sesiones.
     pub system_audio: bool,
     pub microphone: bool,
+    /// `None` = el micrófono predeterminado del sistema.
+    pub microphone_device: Option<String>,
     pub delay_secs: u32,
     pub hotkeys: HotkeySettings,
     pub webcam: WebcamSettings,
@@ -118,11 +120,26 @@ impl Default for Settings {
             show_cursor: true,
             system_audio: true,
             microphone: false,
+            microphone_device: None,
             delay_secs: 0,
             hotkeys: HotkeySettings::default(),
             webcam: WebcamSettings::default(),
         }
     }
+}
+
+/// Qué micrófono usar de verdad: el guardado si todavía está conectado; si no
+/// (desenchufaste los auriculares), `None` = el predeterminado del sistema.
+/// Así una grabación nunca falla por un dispositivo que ya no existe.
+pub fn resolve_microphone<'a>(
+    saved: Option<&str>,
+    available: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
+    let saved = saved?;
+    available
+        .into_iter()
+        .any(|id| id == saved)
+        .then(|| saved.to_owned())
 }
 
 impl Settings {
@@ -142,6 +159,28 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_connected_saved_microphone_is_used() {
+        assert_eq!(
+            super::resolve_microphone(Some("usb-1"), ["builtin", "usb-1"]),
+            Some("usb-1".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_unplugged_microphone_falls_back_to_the_system_default() {
+        assert_eq!(
+            super::resolve_microphone(Some("airpods"), ["builtin"]),
+            None
+        );
+        assert_eq!(super::resolve_microphone(Some("airpods"), []), None);
+    }
+
+    #[test]
+    fn no_saved_microphone_means_the_system_default() {
+        assert_eq!(super::resolve_microphone(None, ["builtin"]), None);
+    }
+
     use super::*;
 
     #[test]

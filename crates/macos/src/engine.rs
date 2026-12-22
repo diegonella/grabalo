@@ -113,6 +113,7 @@ impl RecordingEngine for MacEngine {
             show_cursor: config.show_cursor,
             system_audio: config.capture_system_audio,
             microphone: config.capture_microphone,
+            microphone_device: config.microphone_device.clone(),
         };
 
         let prepared = crate::capture::Capture::prepare(&settings)?;

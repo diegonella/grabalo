@@ -18,6 +18,7 @@ use grabalo_core::session::State;
 use grabalo_macos::camera::{self, Camera, CameraInfo, SharedCamera, WebcamFeed};
 use grabalo_macos::content::{self, DisplayInfo, WindowInfo};
 use grabalo_macos::engine::MacEngine;
+use grabalo_macos::microphones::{self, MicInfo};
 use grabalo_macos::writer::Stats;
 
 pub enum Cmd {
@@ -35,6 +36,7 @@ pub enum Cmd {
     ListWindows,
     /// Consulta las cámaras conectadas.
     ListCameras,
+    ListMicrophones,
     /// Enciende (o reconfigura) la webcam; `None` la apaga. Si hace falta pedir
     /// el permiso, este comando espera la respuesta del usuario.
     SetWebcam(Option<WebcamConfig>),
@@ -70,6 +72,7 @@ pub enum Event {
     },
     Failed(String),
     Cameras(Vec<CameraInfo>),
+    Microphones(Vec<MicInfo>),
     /// La webcam está encendida. `visible` se puede cambiar en plena grabación.
     CameraReady {
         shared: Arc<SharedCamera>,
@@ -161,6 +164,7 @@ fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wak
 fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
     match cmd {
         Cmd::ListCameras => Event::Cameras(camera::list_cameras()),
+        Cmd::ListMicrophones => Event::Microphones(microphones::list_microphones()),
         Cmd::SetWebcam(config) => webcam.apply(engine, config),
         Cmd::ListWindows => match content::list_windows() {
             Ok(windows) => Event::Windows(windows),

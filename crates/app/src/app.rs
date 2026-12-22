@@ -7,8 +7,12 @@ use grabalo_core::pip::WebcamSettings;
 use grabalo_core::ports::{
     CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
 };
-use grabalo_core::settings::{HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES};
+use grabalo_core::settings::{
+    resolve_microphone, HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES,
+};
 use grabalo_macos::content::{DisplayInfo, WindowInfo};
+use grabalo_macos::microphones::MicInfo;
+use grabalo_macos::writer::Stats;
 
 use crate::hotkeys::{self, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
@@ -64,6 +68,8 @@ pub struct GrabaloApp {
     tray: Option<Tray>,
     hotkeys: Option<Hotkeys>,
     webcam: WebcamUi,
+    microphones: Vec<MicInfo>,
+    mics_polled: Instant,
     status: Status,
     page: Page,
     settings: Settings,
@@ -96,6 +102,7 @@ impl GrabaloApp {
         });
         recorder.send(Cmd::ListDisplays);
         recorder.send(Cmd::ListCameras);
+        recorder.send(Cmd::ListMicrophones);
         if settings.webcam.enabled {
             recorder.send(Cmd::SetWebcam(Some(webcam_config(&settings.webcam))));
         }
@@ -127,6 +134,8 @@ impl GrabaloApp {
             tray,
             hotkeys,
             webcam: WebcamUi::default(),
+            microphones: Vec::new(),
+            mics_polled: Instant::now(),
             status: Status::Idle,
             page: Page::Main,
             settings,
@@ -281,6 +290,12 @@ impl GrabaloApp {
         config.show_cursor = self.settings.show_cursor;
         config.capture_system_audio = self.settings.system_audio;
         config.capture_microphone = self.settings.microphone;
+        // Si el micrófono elegido ya no está conectado se usa el predeterminado:
+        // la grabación no debe fallar por unos auriculares desenchufados.
+        config.microphone_device = resolve_microphone(
+            self.settings.microphone_device.as_deref(),
+            self.microphones.iter().map(|m| m.id.as_str()),
+        );
 
         self.status = Status::Starting;
         self.recorder.send(Cmd::Start {
@@ -330,6 +345,7 @@ impl GrabaloApp {
                     self.windows = list;
                 }
                 Event::Cameras(list) => self.webcam.set_cameras(list),
+                Event::Microphones(list) => self.microphones = list,
                 Event::CameraReady { shared, visible } => self.webcam.on_ready(shared, visible),
                 Event::CameraOff => self.webcam.on_off(),
                 Event::CameraFailed(msg) => {
@@ -344,15 +360,8 @@ impl GrabaloApp {
                 Event::Paused => self.status = Status::Paused,
                 Event::Stopped { path, stats } => {
                     self.status = Status::Idle;
-                    self.message = match stats {
-                        Some(s) if s.audio_dropped > 0 => format!(
-                            "Guardado · {:.1} s · Atención: se perdieron {} fragmentos de audio",
-                            s.duration.as_secs_f64(),
-                            s.audio_dropped
-                        ),
-                        Some(s) => format!("Guardado · {:.1} s", s.duration.as_secs_f64()),
-                        None => "Guardado".into(),
-                    };
+                    self.message =
+                        saved_message(stats, self.settings.system_audio, self.settings.microphone);
                     self.last_file = Some(path);
                 }
                 Event::Interrupted {
@@ -438,6 +447,20 @@ impl GrabaloApp {
         }
     }
 
+    /// Reconsulta los micrófonos cada pocos segundos mientras el selector está a la
+    /// vista: así aparecen los auriculares que enchufás con la app abierta.
+    fn poll_microphones(&mut self, ctx: &egui::Context) {
+        const EVERY: Duration = Duration::from_secs(4);
+        if !(self.settings.microphone && self.page == Page::Main && self.status == Status::Idle) {
+            return;
+        }
+        if self.mics_polled.elapsed() >= EVERY {
+            self.mics_polled = Instant::now();
+            self.recorder.send(Cmd::ListMicrophones);
+        }
+        ctx.request_repaint_after(EVERY);
+    }
+
     fn tick_countdown(&mut self, ctx: &egui::Context) {
         if self.status != Status::Countdown {
             return;
@@ -498,6 +521,54 @@ impl GrabaloApp {
                 }
             });
         });
+    }
+
+    /// Selector de micrófono. Solo se muestra con el micrófono activado.
+    fn microphone_row(&mut self, ui: &mut egui::Ui) {
+        let saved = self.settings.microphone_device.clone();
+        let connected = resolve_microphone(
+            saved.as_deref(),
+            self.microphones.iter().map(|m| m.id.as_str()),
+        );
+        let default_name = self
+            .microphones
+            .iter()
+            .find(|m| m.is_default)
+            .map(|m| m.name.clone());
+        let default_label = match &default_name {
+            Some(name) => format!("Predeterminado ({})", truncate(name, 24)),
+            None => "Predeterminado del sistema".to_owned(),
+        };
+        let current = match &connected {
+            Some(id) => self
+                .microphones
+                .iter()
+                .find(|m| &m.id == id)
+                .map_or(default_label.clone(), |m| truncate(&m.name, 34)),
+            None => default_label.clone(),
+        };
+
+        let mut chosen = connected.clone();
+        egui::ComboBox::from_id_salt("mic-picker")
+            .width(ui.available_width())
+            .selected_text(RichText::new(current).size(12.5))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, None, default_label.as_str());
+                for mic in &self.microphones {
+                    ui.selectable_value(&mut chosen, Some(mic.id.clone()), truncate(&mic.name, 46));
+                }
+            });
+        if chosen != connected {
+            self.settings.microphone_device = chosen;
+            self.persist();
+        }
+        if saved.is_some() && connected.is_none() && !self.microphones.is_empty() {
+            ui.label(
+                RichText::new("El micrófono elegido no está conectado: se usa el predeterminado.")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+        }
     }
 
     fn window_row(&mut self, ui: &mut egui::Ui) {
@@ -717,8 +788,16 @@ impl GrabaloApp {
             {
                 self.settings.microphone = !self.settings.microphone;
                 self.persist();
+                if self.settings.microphone {
+                    // Lista fresca al activarlo: puede que hayas enchufado algo antes.
+                    self.recorder.send(Cmd::ListMicrophones);
+                    self.mics_polled = Instant::now();
+                }
             }
         });
+        if self.settings.microphone {
+            self.microphone_row(ui);
+        }
 
         self.delay_row(ui);
 
@@ -829,6 +908,7 @@ impl eframe::App for GrabaloApp {
         self.drain_tray(ctx);
         self.drain_hotkeys();
         self.tick_countdown(ctx);
+        self.poll_microphones(ctx);
 
         let recording = matches!(self.status, Status::Recording | Status::Paused);
         if let Some(tray) = &self.tray {
@@ -899,6 +979,30 @@ impl eframe::App for GrabaloApp {
     }
 }
 
+/// Mensaje al terminar. Avisa de lo que el usuario no se enteraría hasta
+/// reproducir el archivo: audio pedido que no llegó, o fragmentos perdidos.
+fn saved_message(stats: Option<Stats>, want_system: bool, want_mic: bool) -> String {
+    let Some(s) = stats else {
+        return "Guardado".into();
+    };
+    let mut text = format!("Guardado · {:.1} s", s.duration.as_secs_f64());
+    // ScreenCaptureKit no da error si el micrófono elegido no existe: simplemente
+    // no entrega audio. Sin este aviso la grabación saldría muda sin que se note.
+    if want_mic && s.mic_buffers == 0 {
+        text.push_str(" · Atención: no se grabó el micrófono");
+    }
+    if want_system && s.audio_buffers == 0 {
+        text.push_str(" · Atención: no se grabó el audio del sistema");
+    }
+    if s.audio_dropped > 0 {
+        text.push_str(&format!(
+            " · Atención: se perdieron {} fragmentos de audio",
+            s.audio_dropped
+        ));
+    }
+    text
+}
+
 fn webcam_config(w: &WebcamSettings) -> WebcamConfig {
     WebcamConfig {
         device_id: w.device_id.clone(),
@@ -958,6 +1062,51 @@ fn default_output_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stats(audio: u64, mic: u64, dropped: u64) -> Stats {
+        Stats {
+            audio_buffers: audio,
+            mic_buffers: mic,
+            audio_dropped: dropped,
+            duration: Duration::from_secs(10),
+            ..Stats::default()
+        }
+    }
+
+    #[test]
+    fn a_clean_recording_gets_no_warning() {
+        let m = saved_message(Some(stats(500, 900, 0)), true, true);
+        assert_eq!(m, "Guardado · 10.0 s");
+    }
+
+    #[test]
+    fn a_requested_microphone_that_delivered_nothing_is_called_out() {
+        let m = saved_message(Some(stats(500, 0, 0)), true, true);
+        assert!(m.contains("no se grabó el micrófono"), "{m}");
+        assert!(!m.contains("sistema"), "{m}");
+    }
+
+    #[test]
+    fn silence_is_only_a_problem_for_sources_that_were_requested() {
+        // Micrófono apagado en Ajustes: 0 buffers es lo esperado.
+        assert_eq!(
+            saved_message(Some(stats(500, 0, 0)), true, false),
+            "Guardado · 10.0 s"
+        );
+        let m = saved_message(Some(stats(0, 900, 0)), true, true);
+        assert!(m.contains("no se grabó el audio del sistema"), "{m}");
+    }
+
+    #[test]
+    fn dropped_audio_is_reported_with_its_count() {
+        let m = saved_message(Some(stats(500, 900, 7)), true, true);
+        assert!(m.contains("7 fragmentos"), "{m}");
+    }
+
+    #[test]
+    fn missing_stats_still_confirms_the_save() {
+        assert_eq!(saved_message(None, true, true), "Guardado");
+    }
 
     #[test]
     fn duration_formats_as_mm_ss() {

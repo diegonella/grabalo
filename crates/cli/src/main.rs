@@ -24,6 +24,8 @@ struct Cli {
 enum Cmd {
     /// Lista las cámaras conectadas.
     Cameras,
+    /// Lista los micrófonos conectados.
+    Microphones,
     /// Muestra el estado de los permisos. Por defecto solo consulta: no
     /// registra la app en Ajustes ni dispara diálogos.
     Doctor {
@@ -58,6 +60,9 @@ enum Cmd {
         /// Graba el micrófono.
         #[arg(long)]
         mic: bool,
+        /// ID del micrófono (ver `microphones`). Por defecto, el predeterminado del sistema.
+        #[arg(long, requires = "mic")]
+        mic_device: Option<String>,
         /// Usa HEVC en lugar de H.264.
         #[arg(long)]
         hevc: bool,
@@ -85,6 +90,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     permissions::init_window_server();
 
     match Cli::parse().command {
+        Cmd::Microphones => {
+            let mics = grabalo_macos::microphones::list_microphones();
+            if mics.is_empty() {
+                println!("No hay micrófonos conectados.");
+            }
+            for m in mics {
+                let mark = if m.is_default {
+                    "  (predeterminado)"
+                } else {
+                    ""
+                };
+                println!("{}  {}{}", m.id, m.name, mark);
+            }
+            Ok(())
+        }
         Cmd::Cameras => {
             let cameras = camera::list_cameras();
             if cameras.is_empty() {
@@ -153,6 +173,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             fps,
             system_audio,
             mic,
+            mic_device,
             hevc,
             pause_at,
             pause_for,
@@ -167,6 +188,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             fps,
             system_audio,
             mic,
+            mic_device,
             hevc,
             pause_at,
             pause_for,
@@ -185,6 +207,7 @@ struct RecordArgs {
     fps: u32,
     system_audio: bool,
     mic: bool,
+    mic_device: Option<String>,
     hevc: bool,
     pause_at: Option<u64>,
     pause_for: u64,
@@ -209,6 +232,7 @@ fn record(a: RecordArgs) -> Result<(), Box<dyn Error>> {
     config.fps = a.fps;
     config.capture_system_audio = a.system_audio;
     config.capture_microphone = a.mic;
+    config.microphone_device = a.mic_device.clone();
     config.container = match config.output.extension().and_then(|e| e.to_str()) {
         Some("mov") => Container::Mov,
         _ => Container::Mp4,

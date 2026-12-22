@@ -205,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_microphone_is_remembered_and_old_files_default_to_the_system_one() {
+        let s = parse("microphone = true\nmicrophone_device = \"AppleUSBAudioEngine:1\"").unwrap();
+        assert_eq!(
+            s.microphone_device.as_deref(),
+            Some("AppleUSBAudioEngine:1")
+        );
+        // Un archivo anterior a este campo: sigue funcionando con el predeterminado.
+        let old = parse("microphone = true").unwrap();
+        assert_eq!(old.microphone_device, None);
+    }
+
+    #[test]
     fn empty_file_gives_defaults() {
         assert_eq!(parse("").unwrap(), Settings::default());
     }

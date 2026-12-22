@@ -11,7 +11,7 @@ use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, AnyThread, DefinedClass};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime};
-use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
+use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCRunningApplication, SCShareableContent, SCStream, SCStreamConfiguration,
     SCStreamDelegate, SCStreamOutput, SCStreamOutputType,
@@ -55,6 +55,8 @@ pub struct CaptureSettings {
     pub show_cursor: bool,
     pub system_audio: bool,
     pub microphone: bool,
+    /// ID del micrófono; `None` = el predeterminado del sistema.
+    pub microphone_device: Option<String>,
 }
 
 pub type SampleHandler = Box<dyn Fn(SampleKind, &CMSampleBuffer) + Send + Sync>;
@@ -242,6 +244,9 @@ impl Capture {
             }
             if settings.microphone {
                 config.setCaptureMicrophone(true);
+                if let Some(id) = &settings.microphone_device {
+                    config.setMicrophoneCaptureDeviceID(Some(&NSString::from_str(id)));
+                }
             }
             (config, pw, ph)
         };

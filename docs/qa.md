@@ -64,3 +64,16 @@ Requiere cámara y el permiso de **Cámara**. Lo que ya se verifica sin cámara:
 - [ ] Desactivar la webcam en Ajustes apaga el punto verde de la cámara.
 - [ ] Cerrar Grabalo con la webcam activa apaga la cámara.
 - [ ] Abrir un `settings.toml` anterior a esta versión: carga sin errores y la webcam queda desactivada.
+
+## Micrófono (selección de dispositivo)
+
+- [ ] Con "Micrófono" activado aparece el selector debajo de los toggles; con él apagado, no.
+- [ ] El selector lista el micrófono de la Mac y los auriculares/USB conectados, y marca el predeterminado.
+- [ ] Enchufar unos auriculares con la app abierta: aparecen en la lista en unos 4 s, sin reiniciar.
+- [ ] Elegir los auriculares, grabar hablando: la voz se oye en el archivo (no la del micrófono de la Mac).
+- [ ] Elegir el micrófono de la Mac con auriculares puestos: se graba el de la Mac.
+- [ ] Reiniciar la app: recuerda la elección.
+- [ ] Desenchufar el micrófono elegido y grabar: usa el predeterminado y el selector avisa; la grabación no falla.
+- [ ] Bluetooth: al usar el micrófono de unos auriculares Bluetooth, macOS baja la calidad del audio que *escuchás* (perfil de llamada). Es del sistema, no de Grabalo.
+- [ ] Verificar sin cortes: `scripts/audio_gaps.py archivo.mp4` debe decir 0 huecos en cada pista.
+- [ ] Si se pide micrófono y no llega audio, el panel dice "no se grabó el micrófono".

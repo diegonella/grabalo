@@ -60,6 +60,8 @@ pub struct RecordingConfig {
     pub show_cursor: bool,
     pub capture_system_audio: bool,
     pub capture_microphone: bool,
+    /// ID del micrófono a usar. `None` = el predeterminado del sistema.
+    pub microphone_device: Option<String>,
     /// Corta automáticamente al llegar a este tiempo.
     pub max_duration: Option<Duration>,
 }
@@ -75,6 +77,7 @@ impl RecordingConfig {
             show_cursor: true,
             capture_system_audio: false,
             capture_microphone: false,
+            microphone_device: None,
             max_duration: None,
         }
     }
