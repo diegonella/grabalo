@@ -7,11 +7,30 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use capturo_core::settings::Settings;
+use grabalo_core::settings::Settings;
 use directories::ProjectDirs;
 
 pub fn settings_path() -> Option<PathBuf> {
+    ProjectDirs::from("dev", "grabalo", "grabalo").map(|d| d.config_dir().join("settings.toml"))
+}
+
+/// Ruta del nombre anterior del proyecto ("capturo"), solo para migrar.
+fn legacy_settings_path() -> Option<PathBuf> {
     ProjectDirs::from("dev", "capturo", "capturo").map(|d| d.config_dir().join("settings.toml"))
+}
+
+/// Copia los ajustes viejos al lugar nuevo, solo si el nuevo todavía no existe
+/// (nunca pisa preferencias ya guardadas). Devuelve si migró.
+fn migrate_legacy(old: &Path, new: &Path) -> bool {
+    if new.exists() || !old.exists() {
+        return false;
+    }
+    if let Some(dir) = new.parent() {
+        if fs::create_dir_all(dir).is_err() {
+            return false;
+        }
+    }
+    fs::copy(old, new).is_ok()
 }
 
 pub fn parse(text: &str) -> Result<Settings, String> {
@@ -30,6 +49,9 @@ pub fn load() -> (Settings, Option<String>) {
     let Some(path) = settings_path() else {
         return (Settings::default(), None);
     };
+    if let Some(old) = legacy_settings_path() {
+        migrate_legacy(&old, &path);
+    }
     load_from(&path)
 }
 
@@ -77,13 +99,32 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capturo_core::ports::{Container, VideoCodec};
+    use grabalo_core::ports::{Container, VideoCodec};
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("capturo-test-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("grabalo-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn legacy_settings_are_copied_once_and_never_overwrite() {
+        let dir = temp_dir("migrate");
+        let (old, new) = (dir.join("old.toml"), dir.join("sub").join("new.toml"));
+        fs::write(&old, "fps = 60").unwrap();
+
+        assert!(migrate_legacy(&old, &new));
+        assert_eq!(fs::read_to_string(&new).unwrap(), "fps = 60");
+
+        // Ya hay ajustes nuevos: el viejo no los pisa.
+        fs::write(&new, "fps = 24").unwrap();
+        assert!(!migrate_legacy(&old, &new));
+        assert_eq!(fs::read_to_string(&new).unwrap(), "fps = 24");
+
+        // Sin archivo viejo no hay nada que migrar.
+        assert!(!migrate_legacy(&dir.join("nope.toml"), &dir.join("x.toml")));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

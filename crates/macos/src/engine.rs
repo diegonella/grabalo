@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use capturo_core::ports::{
+use grabalo_core::ports::{
     CaptureTarget, EngineError, RecordingConfig, RecordingEngine,
 };
-use capturo_core::session::{Command, State};
+use grabalo_core::session::{Command, State};
 
 use crate::capture::{Capture, CaptureSettings, Source, SourceRect};
 use crate::writer::{host_now, MediaWriter, Stats, WriterConfig};

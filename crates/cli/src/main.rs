@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use capturo_core::ports::{CaptureTarget, Container, RecordingConfig, RecordingEngine, VideoCodec};
-use capturo_macos::engine::MacEngine;
-use capturo_macos::permissions::MediaAccess;
-use capturo_macos::{content, permissions};
+use grabalo_core::ports::{CaptureTarget, Container, RecordingConfig, RecordingEngine, VideoCodec};
+use grabalo_macos::engine::MacEngine;
+use grabalo_macos::permissions::MediaAccess;
+use grabalo_macos::{content, permissions};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "capturo-cli", about = "Motor de grabación de capturo, sin UI")]
+#[command(name = "grabalo-cli", about = "Motor de grabación de grabalo, sin UI")]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,

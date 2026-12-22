@@ -1,8 +1,8 @@
 //! Selector de área: ventana transparente sobre el display donde se arrastra
 //! un rectángulo. Enter/doble clic confirma, Esc cancela.
 
-use capturo_core::ports::Rect as AreaRect;
-use capturo_macos::content::DisplayInfo;
+use grabalo_core::ports::Rect as AreaRect;
+use grabalo_macos::content::DisplayInfo;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, Rounding, Sense,
     Stroke, ViewportBuilder, ViewportId,
@@ -43,7 +43,7 @@ impl Selector {
     /// Dibuja el overlay (una ventana propia) y devuelve el resultado del frame.
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome {
         let builder = ViewportBuilder::default()
-            .with_title("capturo · selector")
+            .with_title("grabalo · selector")
             .with_position([self.display.x as f32, self.display.y as f32])
             .with_inner_size([self.display.width as f32, self.display.height as f32])
             .with_decorations(false)
@@ -53,7 +53,7 @@ impl Selector {
             .with_active(true);
 
         ctx.show_viewport_immediate(
-            ViewportId::from_hash_of("capturo-selector"),
+            ViewportId::from_hash_of("grabalo-selector"),
             builder,
             |ctx, _class| self.ui(ctx),
         )

@@ -1,18 +1,18 @@
 [package]
-name = "capturo"
-description = "App de menu bar de capturo (egui)."
+name = "grabalo"
+description = "App de menu bar de grabalo (egui)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "capturo"
+name = "grabalo"
 path = "src/main.rs"
 
 [dependencies]
-capturo-core = { path = "../core" }
-capturo-macos = { path = "../macos" }
+grabalo-core = { path = "../core" }
+grabalo-macos = { path = "../macos" }
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 directories = "6.0.0"
 eframe = "0.30.0"

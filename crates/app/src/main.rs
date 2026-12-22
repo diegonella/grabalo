@@ -11,7 +11,7 @@ mod widgets;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("capturo")
+            .with_title("grabalo")
             .with_inner_size([app::WINDOW_WIDTH, 236.0])
             .with_resizable(false)
             .with_transparent(true)
@@ -26,8 +26,8 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "capturo",
+        "grabalo",
         options,
-        Box::new(|cc| Ok(Box::new(app::CapturoApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::GrabaloApp::new(cc)))),
     )
 }

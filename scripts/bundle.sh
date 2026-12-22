@@ -5,19 +5,19 @@
 # "designated requirement" cambia en cada build y macOS (TCC) olvida el
 # permiso de Screen Recording => te lo vuelve a pedir en cada compilación.
 #
-# Uso: scripts/bundle.sh [bin]     (default: capturo)
+# Uso: scripts/bundle.sh [bin]     (default: grabalo)
 set -euo pipefail
 
-BIN="${1:-capturo}"
-IDENTITY="${CAPTURO_SIGN_IDENTITY:-capturo-dev}"
+BIN="${1:-grabalo}"
+IDENTITY="${GRABALO_SIGN_IDENTITY:-grabalo-dev}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$ROOT/target/capturo.app"
+APP="$ROOT/target/grabalo.app"
 
 cargo build --release --manifest-path "$ROOT/Cargo.toml" --bin "$BIN"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/target/release/$BIN" "$APP/Contents/MacOS/capturo"
+cp "$ROOT/target/release/$BIN" "$APP/Contents/MacOS/grabalo"
 cp "$ROOT/resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 

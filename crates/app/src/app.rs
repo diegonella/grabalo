@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use capturo_core::ports::{CaptureTarget, Container, Rect as AreaRect, RecordingConfig, VideoCodec};
-use capturo_core::settings::{HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES};
-use capturo_macos::content::{DisplayInfo, WindowInfo};
+use grabalo_core::ports::{CaptureTarget, Container, Rect as AreaRect, RecordingConfig, VideoCodec};
+use grabalo_core::settings::{HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES};
+use grabalo_macos::content::{DisplayInfo, WindowInfo};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
 use crate::hotkeys::{self, HotkeyAction, Hotkeys};
@@ -55,7 +55,7 @@ struct Pending {
     use_main_display: bool,
 }
 
-pub struct CapturoApp {
+pub struct GrabaloApp {
     recorder: Recorder,
     tray: Option<Tray>,
     hotkeys: Option<Hotkeys>,
@@ -78,7 +78,7 @@ pub struct CapturoApp {
     applied_height: f32,
 }
 
-impl CapturoApp {
+impl GrabaloApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
 
@@ -248,7 +248,7 @@ impl CapturoApp {
             return;
         };
         let ext = self.settings.container.extension();
-        let output = self.out_dir().join(format!("capturo-{}.{ext}", timestamp()));
+        let output = self.out_dir().join(format!("grabalo-{}.{ext}", timestamp()));
         let mut config = RecordingConfig::new(pending.target, output);
         config.fps = self.settings.fps;
         config.codec = self.settings.codec;
@@ -675,7 +675,7 @@ impl CapturoApp {
     }
 }
 
-impl eframe::App for CapturoApp {
+impl eframe::App for GrabaloApp {
     /// Fondo transparente: lo necesita el overlay del selector. La ventana
     /// principal no se ve afectada porque su panel pinta un fondo opaco.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -797,8 +797,8 @@ fn timestamp() -> String {
 
 fn default_output_dir() -> PathBuf {
     directories::UserDirs::new()
-        .and_then(|d| d.video_dir().map(|v| v.join("capturo")))
-        .unwrap_or_else(|| PathBuf::from("capturo-recordings"))
+        .and_then(|d| d.video_dir().map(|v| v.join("grabalo")))
+        .unwrap_or_else(|| PathBuf::from("grabalo-recordings"))
 }
 
 #[cfg(test)]

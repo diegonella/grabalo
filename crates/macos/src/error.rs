@@ -1,4 +1,4 @@
-use capturo_core::ports::EngineError;
+use grabalo_core::ports::EngineError;
 use objc2_foundation::NSError;
 use thiserror::Error;
 

@@ -1,6 +1,6 @@
 [package]
-name = "capturo-macos"
-description = "Adapters de macOS para capturo (ScreenCaptureKit, AVFoundation, permisos TCC)."
+name = "grabalo-macos"
+description = "Adapters de macOS para grabalo (ScreenCaptureKit, AVFoundation, permisos TCC)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 block2 = "0.6.2"
-capturo-core = { path = "../core" }
+grabalo-core = { path = "../core" }
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
 objc2-av-foundation = { version = "0.3.2", features = ["objc2-core-media"] }

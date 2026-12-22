@@ -4,9 +4,9 @@ Todo esto requiere el permiso de **Grabación de pantalla** para la app de termi
 desde la que corrés el binario (macOS lo asocia al proceso padre).
 
 ```bash
-cd ~/RustProjects/capturo
-cargo build -p capturo-cli
-CLI=./target/debug/capturo-cli
+cd ~/RustProjects/grabalo
+cargo build -p grabalo-cli
+CLI=./target/debug/grabalo-cli
 ```
 
 ## 0. Permisos

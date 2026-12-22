@@ -67,7 +67,7 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("capturo")
+            .with_tooltip("grabalo")
             .with_icon(dot_icon(false)?)
             .build()
             .map_err(|e| e.to_string())?;

@@ -5,7 +5,7 @@
 //!   * global  : pantalla completa (0,0 = esquina del display principal)
 //!   * display : relativo al display capturado: lo que espera `sourceRect` de SCK
 
-use capturo_core::ports::Rect as AreaRect;
+use grabalo_core::ports::Rect as AreaRect;
 use eframe::egui::{Pos2, Rect};
 
 /// Lado mínimo aceptable. Por debajo es casi seguro un clic accidental.

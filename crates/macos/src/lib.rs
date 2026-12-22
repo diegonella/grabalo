@@ -1,7 +1,7 @@
 //! Adapters de macOS. Todo el `unsafe` y el FFI de Apple vive acá y SOLO acá.
 
 #[cfg(not(target_os = "macos"))]
-compile_error!("capturo-macos solo compila en macOS");
+compile_error!("grabalo-macos solo compila en macOS");
 
 pub mod capture;
 pub mod content;

@@ -1,18 +1,18 @@
 [package]
-name = "capturo-cli"
-description = "CLI de capturo: valida el motor de grabación sin UI."
+name = "grabalo-cli"
+description = "CLI de grabalo: valida el motor de grabación sin UI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "capturo-cli"
+name = "grabalo-cli"
 path = "src/main.rs"
 
 [dependencies]
-capturo-core = { path = "../core" }
-capturo-macos = { path = "../macos" }
+grabalo-core = { path = "../core" }
+grabalo-macos = { path = "../macos" }
 clap = { version = "4", features = ["derive"] }
 
 [lints]

@@ -1,11 +1,11 @@
-//! Atajos globales: funcionan aunque capturo no tenga el foco.
+//! Atajos globales: funcionan aunque grabalo no tenga el foco.
 //! Se pueden re-registrar en caliente cuando el usuario los cambia en Ajustes.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
-use capturo_core::settings::HotkeySettings;
+use grabalo_core::settings::HotkeySettings;
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 

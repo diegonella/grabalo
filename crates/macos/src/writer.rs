@@ -15,8 +15,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use block2::RcBlock;
-use capturo_core::ports::{Container, VideoCodec};
-use capturo_core::session::PauseClock;
+use grabalo_core::ports::{Container, VideoCodec};
+use grabalo_core::session::PauseClock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{

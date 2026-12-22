@@ -70,7 +70,7 @@ define_class!(
     // SAFETY: NSObject no tiene requisitos de subclase; no implementamos Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = AnyThread]
-    #[name = "CapturoSampleOutput"]
+    #[name = "GrabaloSampleOutput"]
     #[ivars = OutputIvars]
     struct SampleOutput;
 
@@ -103,7 +103,7 @@ define_class!(
     // SAFETY: NSObject no tiene requisitos de subclase; no implementamos Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = AnyThread]
-    #[name = "CapturoStreamDelegate"]
+    #[name = "GrabaloStreamDelegate"]
     #[ivars = DelegateIvars]
     struct StreamDelegate;
 
@@ -284,7 +284,7 @@ impl Prepared {
             )
         };
 
-        let queue = DispatchQueue::new("dev.capturo.samples", DispatchQueueAttr::SERIAL);
+        let queue = DispatchQueue::new("dev.grabalo.samples", DispatchQueueAttr::SERIAL);
         let output = SampleOutput::new(handler);
         let proto = ProtocolObject::from_ref(&*output);
 

@@ -74,7 +74,7 @@ impl HotkeySettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// `None` = carpeta por defecto del sistema (Películas/capturo).
+    /// `None` = carpeta por defecto del sistema (Películas/grabalo).
     pub output_dir: Option<PathBuf>,
     pub fps: u32,
     pub codec: VideoCodec,

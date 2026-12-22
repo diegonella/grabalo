@@ -12,11 +12,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use capturo_core::ports::{CaptureTarget, RecordingConfig, RecordingEngine};
-use capturo_core::session::State;
-use capturo_macos::content::{self, DisplayInfo, WindowInfo};
-use capturo_macos::engine::MacEngine;
-use capturo_macos::writer::Stats;
+use grabalo_core::ports::{CaptureTarget, RecordingConfig, RecordingEngine};
+use grabalo_core::session::State;
+use grabalo_macos::content::{self, DisplayInfo, WindowInfo};
+use grabalo_macos::engine::MacEngine;
+use grabalo_macos::writer::Stats;
 
 pub enum Cmd {
     /// Si `use_main_display` es true, se reemplaza el target por el display principal.
