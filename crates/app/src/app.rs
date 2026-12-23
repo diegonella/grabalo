@@ -15,13 +15,16 @@ use grabalo_macos::content::{DisplayInfo, WindowInfo};
 use grabalo_macos::microphones::MicInfo;
 use grabalo_macos::writer::Stats;
 
+use crate::minibar::{self, BarAction};
+use crate::permission_ui::{self, Snapshot};
+
 use crate::hotkeys::{self, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
 use crate::recorder::{Cmd, Event, Recorder, WebcamConfig};
 use crate::store;
 use crate::theme;
 use crate::tray::{Tray, TrayAction};
-use crate::webcam_ui::WebcamUi;
+use crate::webcam_ui::{self, WebcamUi};
 use crate::widgets::{self, Icon};
 
 pub const WINDOW_WIDTH: f32 = 320.0;
@@ -29,6 +32,12 @@ pub const WINDOW_WIDTH: f32 = 320.0;
 const PANEL_V_MARGIN: f32 = 28.0;
 /// Cuántas veces insistimos con un mismo alto si el sistema no lo respeta.
 const MAX_FIT_ATTEMPTS: u8 = 3;
+
+/// Alto del contenido ya colocado: del `top` inicial hasta donde caería el
+/// próximo widget, sin el espaciado que se agrega después del último.
+fn content_height(ui: &egui::Ui, top: f32) -> f32 {
+    (ui.cursor().top() - top - ui.spacing().item_spacing.y).max(0.0)
+}
 
 /// ¿Hay que pedirle al sistema un nuevo alto de ventana?
 ///
@@ -104,6 +113,20 @@ pub struct GrabaloApp {
     /// Alto que pide el contenido (medido en el último frame).
     measured_height: f32,
     fit_attempts: u8,
+    perms: Snapshot,
+    window_hidden: bool,
+    bar_live: Option<(i32, i32)>,
+    bar_origin: Option<egui::Pos2>,
+    last_heartbeat: Instant,
+    /// Posición actual de la vista previa flotante (mientras está abierta).
+    float_live: Option<(i32, i32)>,
+    /// Origen fijado al abrir la ventana flotante; no cambia durante la sesión.
+    float_origin: Option<egui::Pos2>,
+    perms_polled: Instant,
+    /// Alto según `min_rect`, solo para compararlo en el log con el del cursor.
+    dbg_min_rect: f32,
+    /// Último alto objetivo que se registró en el log (solo diagnóstico).
+    last_logged_fit: f32,
     applied_height: f32,
 }
 
@@ -171,6 +194,16 @@ impl GrabaloApp {
             last_file: None,
             measured_height: 236.0,
             fit_attempts: 0,
+            perms: Snapshot::read(),
+            window_hidden: false,
+            bar_live: None,
+            bar_origin: None,
+            last_heartbeat: Instant::now(),
+            float_live: None,
+            float_origin: None,
+            perms_polled: Instant::now(),
+            dbg_min_rect: 0.0,
+            last_logged_fit: 0.0,
             applied_height: 236.0,
         }
     }
@@ -267,6 +300,18 @@ impl GrabaloApp {
         if self.status != Status::Idle {
             return;
         }
+        // Sin permiso de pantalla ScreenCaptureKit falla con un error críptico (o
+        // graba nada). Se comprueba acá porque es el punto común del botón, el
+        // atajo y el selector de área.
+        self.perms = Snapshot::read();
+        self.perms_polled = Instant::now();
+        if !self.perms.screen {
+            // La primera vez esto muestra el diálogo del sistema; si ya se negó
+            // no hace nada visible y el aviso del panel explica el resto.
+            grabalo_macos::permissions::request_screen_recording();
+            self.message = permission_ui::Problem::Screen.message().into();
+            return;
+        }
         let Some(pending) = self.resolve_target() else {
             return;
         };
@@ -333,6 +378,7 @@ impl GrabaloApp {
     }
 
     fn stop(&mut self) {
+        tracing::info!(status = ?self.status, "stop() pedido desde la interfaz");
         match self.status {
             Status::Countdown => self.cancel_countdown(),
             Status::Recording | Status::Paused => {
@@ -481,6 +527,115 @@ impl GrabaloApp {
         ctx.request_repaint_after(EVERY);
     }
 
+    /// Vista previa flotante de la cámara durante la grabación. Recuerda dónde la
+    /// dejó el usuario cuando se cierra.
+    fn float_preview(&mut self, ctx: &egui::Context) {
+        let recording = matches!(self.status, Status::Recording | Status::Paused);
+        let wanted = recording
+            && self.settings.webcam.enabled
+            && self.settings.webcam.float_preview
+            && self.webcam.is_active();
+        if wanted {
+            let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let saved = self.float_live.or(self.settings.webcam.float_pos);
+            let origin = *self
+                .float_origin
+                .get_or_insert_with(|| webcam_ui::float_origin(saved, monitor));
+            if let Some(pos) = self
+                .webcam
+                .show_float(ctx, self.settings.webcam.shape, origin)
+            {
+                self.float_live = Some(pos);
+            }
+            ctx.request_repaint_after(Duration::from_millis(100));
+        } else {
+            self.float_origin = None;
+            if let Some(live) = self.float_live.take() {
+                if self.settings.webcam.float_pos != Some(live) {
+                    self.settings.webcam.float_pos = Some(live);
+                    self.persist();
+                }
+            }
+        }
+    }
+
+    /// Oculta la ventana mientras se graba (si el usuario lo eligió) y la trae de
+    /// vuelta al terminar, sea por detención, corte o fallo.
+    ///
+    /// Solo se oculta si el ícono de la barra de menú existe: es la única forma
+    /// de detener la grabación sin la ventana (además de los atajos).
+    fn sync_window_visibility(&mut self, ctx: &egui::Context) {
+        let want_hidden = self.settings.hide_window_while_recording
+            && self.tray.is_some()
+            && matches!(self.status, Status::Recording | Status::Paused);
+        if want_hidden != self.window_hidden {
+            self.window_hidden = want_hidden;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(!want_hidden));
+            if !want_hidden {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            tracing::info!(hidden = want_hidden, "ventana principal");
+        }
+        // Con la ventana oculta hay que seguir procesando clics del menú y atajos.
+        // Este latido deja constancia en el log de que el ciclo de la interfaz sigue vivo.
+        if self.window_hidden && self.last_heartbeat.elapsed() >= Duration::from_secs(5) {
+            self.last_heartbeat = Instant::now();
+            tracing::info!("latido: la interfaz sigue procesando con la ventana oculta");
+        }
+    }
+
+    /// Mini barra con cronómetro, pausa y detener mientras la ventana está oculta.
+    /// Garantiza un control visible aunque la barra de menú esconda el ícono.
+    fn mini_bar(&mut self, ctx: &egui::Context) {
+        if self.window_hidden {
+            let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let saved = self.bar_live.or(self.settings.minibar_pos);
+            let origin = *self
+                .bar_origin
+                .get_or_insert_with(|| minibar::bar_origin(saved, monitor));
+            let h = &self.settings.hotkeys;
+            let hint = format!(
+                "{} detiene · {} pausa",
+                hotkeys::describe(h, h.record_key),
+                hotkeys::describe(h, h.pause_key)
+            );
+            let time = format_duration(self.recorder.elapsed());
+            let paused = self.status == Status::Paused;
+            let (pos, action) = minibar::show(ctx, origin, &time, paused, &hint);
+            if pos.is_some() {
+                self.bar_live = pos;
+            }
+            match action {
+                Some(BarAction::TogglePause) => self.toggle_pause(),
+                Some(BarAction::Stop) => self.stop(),
+                None => {}
+            }
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else {
+            self.bar_origin = None;
+            if let Some(live) = self.bar_live.take() {
+                if self.settings.minibar_pos != Some(live) {
+                    self.settings.minibar_pos = Some(live);
+                    self.persist();
+                }
+            }
+        }
+    }
+
+    /// Reconsulta los permisos cada pocos segundos: si el usuario los activa en
+    /// Ajustes del Sistema, el aviso desaparece solo.
+    fn poll_permissions(&mut self, ctx: &egui::Context) {
+        const EVERY: Duration = Duration::from_secs(3);
+        if self.status != Status::Idle {
+            return;
+        }
+        if self.perms_polled.elapsed() >= EVERY {
+            self.perms_polled = Instant::now();
+            self.perms = Snapshot::read();
+        }
+        ctx.request_repaint_after(EVERY);
+    }
+
     fn tick_countdown(&mut self, ctx: &egui::Context) {
         if self.status != Status::Countdown {
             return;
@@ -498,6 +653,17 @@ impl GrabaloApp {
             self.fit_attempts = 0; // contenido nuevo: empezamos de cero
         }
         let actual = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height()));
+        if (target - self.last_logged_fit).abs() > 1.5 {
+            self.last_logged_fit = target;
+            tracing::info!(
+                target,
+                actual = ?actual,
+                applied = self.applied_height,
+                attempts = self.fit_attempts,
+                min_rect = self.dbg_min_rect,
+                "alto de ventana: el contenido cambió"
+            );
+        }
         if should_resize(actual, target, self.fit_attempts) {
             self.fit_attempts += 1;
             self.applied_height = target;
@@ -693,6 +859,23 @@ impl GrabaloApp {
             self.settings.show_cursor = !self.settings.show_cursor;
             changed = true;
         }
+        if widgets::toggle(
+            ui,
+            Icon::Window,
+            "Ocultar la ventana mientras grabo",
+            self.settings.hide_window_while_recording,
+            half * 2.0,
+        )
+        .clicked()
+        {
+            self.settings.hide_window_while_recording = !self.settings.hide_window_while_recording;
+            changed = true;
+        }
+        ui.label(
+            RichText::new("Los controles quedan en la barra de menú y en los atajos.")
+                .size(10.5)
+                .color(theme::MUTED),
+        );
 
         section(ui, "Webcam");
         if self.webcam.settings_ui(ui, &mut self.settings.webcam) {
@@ -888,10 +1071,28 @@ impl GrabaloApp {
             });
         }
 
+        let problems = permission_ui::problems(
+            &self.perms,
+            self.settings.microphone,
+            self.settings.webcam.enabled,
+        );
+        for problem in &problems {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(problem.message())
+                    .size(11.5)
+                    .color(theme::TEXT),
+            );
+            if link(ui, "Abrir Ajustes del Sistema", theme::ACCENT).clicked() {
+                permission_ui::open_settings(*problem);
+            }
+        }
+        let blocked = problems.iter().any(|p| p.blocks_recording());
+
         ui.add_space(2.0);
         let busy = matches!(self.status, Status::Starting | Status::Countdown);
         let label = if busy { "Iniciando…" } else { "Grabar" };
-        if widgets::record_button(ui, label, !busy).clicked() {
+        if widgets::record_button(ui, label, !busy && !blocked).clicked() {
             self.begin_start();
         }
     }
@@ -981,11 +1182,15 @@ impl eframe::App for GrabaloApp {
         self.drain_hotkeys();
         self.tick_countdown(ctx);
         self.poll_microphones(ctx);
+        self.poll_permissions(ctx);
 
         let recording = matches!(self.status, Status::Recording | Status::Paused);
         if let Some(tray) = &self.tray {
+            // Solo el punto, sin texto: un ícono angosto tiene más chances de entrar
+            // en una barra de menú llena. El cronómetro está en la mini barra.
             tray.sync(recording, self.status == Status::Paused);
         }
+        self.sync_window_visibility(ctx);
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -993,12 +1198,17 @@ impl eframe::App for GrabaloApp {
                     .inner_margin(egui::Margin::symmetric(18.0, 14.0)),
             )
             .show(ctx, |ui| {
+                // El alto se mide con el cursor del layout (donde caería el próximo
+                // widget), no con `min_rect`: este último se quedó inflado tras pasar
+                // por Ajustes y la ventana no volvía a achicarse.
+                let top = ui.cursor().top();
                 // Espacio para los botones nativos de la ventana (semáforo).
                 ui.add_space(20.0);
 
                 if self.page == Page::Settings && self.status == Status::Idle {
                     self.settings_ui(ui);
-                    self.measured_height = ui.min_rect().height() + PANEL_V_MARGIN;
+                    self.dbg_min_rect = ui.min_rect().height() + PANEL_V_MARGIN;
+                    self.measured_height = content_height(ui, top) + PANEL_V_MARGIN;
                     return;
                 }
                 self.page = Page::Main;
@@ -1035,12 +1245,15 @@ impl eframe::App for GrabaloApp {
                 }
 
                 // El alto de la ventana sigue al contenido: agregar una fila no rompe nada.
-                self.measured_height = ui.min_rect().height() + PANEL_V_MARGIN;
+                self.dbg_min_rect = ui.min_rect().height() + PANEL_V_MARGIN;
+                self.measured_height = content_height(ui, top) + PANEL_V_MARGIN;
             });
 
         // Después de medir el contenido de ESTE frame: si se hiciera antes,
         // el cambio de tamaño esperaría a un repintado que nadie pide.
         self.fit_window(ctx);
+        self.float_preview(ctx);
+        self.mini_bar(ctx);
 
         self.drive_selector(ctx);
 

@@ -55,6 +55,12 @@ pub struct WebcamSettings {
     /// Tamaño libre, en % del lado corto del video. Si está, manda sobre `size`;
     /// `None` = usar el preset. Así los archivos viejos conservan su elección.
     pub size_pct: Option<u8>,
+    /// Muestra una vista previa flotante de la cámara mientras se graba (no sale
+    /// en el video). Opcional: por defecto apagada.
+    pub float_preview: bool,
+    /// Dónde dejó el usuario la vista previa flotante: esquina superior izquierda
+    /// de la ventana, en puntos de pantalla.
+    pub float_pos: Option<(i32, i32)>,
     /// `None` = la cámara predeterminada del sistema.
     pub device_id: Option<String>,
 }

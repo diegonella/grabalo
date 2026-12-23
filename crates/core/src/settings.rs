@@ -100,6 +100,11 @@ pub struct Settings {
     pub codec: VideoCodec,
     pub container: Container,
     pub show_cursor: bool,
+    /// Oculta la ventana principal mientras se graba: los controles quedan en la
+    /// barra de menú. Útil para tutoriales, donde la ventana estorba.
+    pub hide_window_while_recording: bool,
+    /// Dónde dejó el usuario la mini barra de grabación (esquina superior izquierda).
+    pub minibar_pos: Option<(i32, i32)>,
     /// Últimas opciones usadas: se recuerdan entre sesiones.
     pub system_audio: bool,
     pub microphone: bool,
@@ -118,6 +123,8 @@ impl Default for Settings {
             codec: VideoCodec::default(),
             container: Container::default(),
             show_cursor: true,
+            hide_window_while_recording: true,
+            minibar_pos: None,
             system_audio: true,
             microphone: false,
             microphone_device: None,

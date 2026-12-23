@@ -1,7 +1,9 @@
 mod app;
 mod geometry;
 mod hotkeys;
+mod minibar;
 mod overlay;
+mod permission_ui;
 mod recorder;
 mod store;
 mod theme;
@@ -9,7 +11,21 @@ mod tray;
 mod webcam_ui;
 mod widgets;
 
+/// Los logs del motor (`tracing`) no van a ningún lado si nadie los recoge:
+/// sin esto un fallo en una app empaquetada es imposible de diagnosticar.
+/// Nivel por defecto `info`; se cambia con `RUST_LOG`.
+fn init_logging() {
+    use tracing_subscriber::EnvFilter;
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .try_init();
+}
+
 fn main() -> eframe::Result {
+    init_logging();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("grabalo")

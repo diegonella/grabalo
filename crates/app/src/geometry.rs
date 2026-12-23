@@ -5,7 +5,7 @@
 //!   * global  : pantalla completa (0,0 = esquina del display principal)
 //!   * display : relativo al display capturado: lo que espera `sourceRect` de SCK
 
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Pos2, Rect, Vec2};
 use grabalo_core::ports::Rect as AreaRect;
 
 /// Lado mínimo aceptable. Por debajo es casi seguro un clic accidental.
@@ -13,6 +13,25 @@ pub const MIN_SIDE: f32 = 32.0;
 
 pub fn is_valid(rect: Rect) -> bool {
     rect.width() >= MIN_SIDE && rect.height() >= MIN_SIDE
+}
+
+/// Posición guardada de una ventana flotante, o `default` si no hay o quedó
+/// claramente fuera de la pantalla (por ejemplo, en un monitor externo que ya
+/// no está conectado).
+///
+/// Con varios monitores las coordenadas pueden ser negativas o pasar del ancho
+/// de uno solo, así que NO se recorta a la pantalla actual: solo se descarta lo
+/// claramente ajeno (a más de dos pantallas de distancia).
+pub fn saved_or_default(saved: Option<(i32, i32)>, monitor: Option<Vec2>, default: Pos2) -> Pos2 {
+    let Some((x, y)) = saved else { return default };
+    let (x, y) = (x as f32, y as f32);
+    let plausible =
+        monitor.is_none_or(|m| x > -m.x * 2.0 && x < m.x * 2.0 && y > -m.y * 2.0 && y < m.y * 2.0);
+    if plausible {
+        Pos2::new(x, y)
+    } else {
+        default
+    }
 }
 
 /// Pasa un rectángulo local del overlay al espacio del display.

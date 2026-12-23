@@ -217,6 +217,14 @@ mod tests {
     }
 
     #[test]
+    fn hiding_the_window_while_recording_is_on_by_default_and_can_be_turned_off() {
+        // Un archivo anterior a esta opción: queda activada.
+        assert!(parse("fps = 60").unwrap().hide_window_while_recording);
+        let off = parse("hide_window_while_recording = false").unwrap();
+        assert!(!off.hide_window_while_recording);
+    }
+
+    #[test]
     fn empty_file_gives_defaults() {
         assert_eq!(parse("").unwrap(), Settings::default());
     }

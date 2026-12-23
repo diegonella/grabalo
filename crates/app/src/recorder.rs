@@ -133,6 +133,7 @@ fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wak
             }
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(reason) = engine.take_interruption() {
+                    tracing::warn!("el stream se interrumpió solo: {reason}");
                     let event = match engine.stop() {
                         Ok(path) => Event::Interrupted {
                             path,
@@ -167,11 +168,28 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
         Cmd::ListMicrophones => Event::Microphones(microphones::list_microphones()),
         Cmd::SetWebcam(config) => webcam.apply(engine, config),
         Cmd::ListWindows => match content::list_windows() {
-            Ok(windows) => Event::Windows(windows),
-            Err(e) => Event::Failed(e.to_string()),
+            Ok(windows) => {
+                tracing::info!(
+                    windows = windows.len(),
+                    screen_permission = grabalo_macos::permissions::screen_recording_granted(),
+                    "ventanas listadas"
+                );
+                Event::Windows(windows)
+            }
+            Err(e) => {
+                tracing::warn!("no se pudieron listar las ventanas: {e}");
+                Event::Failed(e.to_string())
+            }
         },
         Cmd::ListDisplays => match content::list_displays() {
-            Ok(displays) => Event::Displays(displays),
+            Ok(displays) => {
+                tracing::info!(
+                    displays = displays.len(),
+                    screen_permission = grabalo_macos::permissions::screen_recording_granted(),
+                    "displays listados"
+                );
+                Event::Displays(displays)
+            }
             Err(e) => Event::Failed(e.to_string()),
         },
         Cmd::Start {
@@ -192,9 +210,21 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                     return Event::Failed(format!("no se pudo crear {}: {e}", dir.display()));
                 }
             }
+            tracing::info!(
+                target = ?config.target,
+                system_audio = config.capture_system_audio,
+                microphone = config.capture_microphone,
+                "start solicitado"
+            );
             match engine.start(&config) {
-                Ok(()) => Event::Started,
-                Err(e) => Event::Failed(e.to_string()),
+                Ok(()) => {
+                    tracing::info!("start OK");
+                    Event::Started
+                }
+                Err(e) => {
+                    tracing::warn!("start falló: {e}");
+                    Event::Failed(e.to_string())
+                }
             }
         }
         Cmd::Pause => match engine.pause() {
@@ -205,13 +235,16 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
             Ok(()) => Event::Resumed,
             Err(e) => Event::Failed(e.to_string()),
         },
-        Cmd::Stop => match engine.stop() {
-            Ok(path) => Event::Stopped {
-                path,
-                stats: engine.last_stats(),
-            },
-            Err(e) => Event::Failed(e.to_string()),
-        },
+        Cmd::Stop => {
+            tracing::info!(state = ?engine.state(), "stop solicitado");
+            match engine.stop() {
+                Ok(path) => Event::Stopped {
+                    path,
+                    stats: engine.last_stats(),
+                },
+                Err(e) => Event::Failed(e.to_string()),
+            }
+        }
     }
 }
 
