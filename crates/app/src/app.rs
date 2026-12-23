@@ -405,6 +405,25 @@ impl GrabaloApp {
         }
     }
 
+    /// Prepara la subida a YouTube sin API: abre la página de subida de YouTube
+    /// Studio en el navegador y deja el archivo señalado en Finder para arrastrarlo.
+    /// Con la API oficial, los videos de un proyecto sin auditar quedan privados.
+    fn upload_to_youtube(&mut self) {
+        let Some(path) = self.last_file.clone() else {
+            return;
+        };
+        if !path.exists() {
+            self.message = format!("{} ya no existe: se movió o se borró.", file_label(&path));
+            return;
+        }
+        let _ = Command::new("open").arg(YOUTUBE_UPLOAD_URL).spawn();
+        let _ = Command::new("open").arg("-R").arg(&path).spawn();
+        self.message = format!(
+            "Arrastrá {} a la página de YouTube que se abrió.",
+            file_label(&path)
+        );
+    }
+
     fn open_folder(&self) {
         let dir = self.out_dir();
         let _ = std::fs::create_dir_all(&dir);
@@ -1276,6 +1295,9 @@ impl eframe::App for GrabaloApp {
                         if link(ui, "Mostrar en Finder", theme::ACCENT).clicked() {
                             self.reveal_last_file();
                         }
+                        if link(ui, "Subir a YouTube", theme::ACCENT).clicked() {
+                            self.upload_to_youtube();
+                        }
                         if link(ui, "Abrir carpeta", theme::MUTED).clicked() {
                             self.open_folder();
                         }
@@ -1312,6 +1334,9 @@ fn camera_needed(webcam_enabled: bool, status: Status) -> bool {
             Status::Countdown | Status::Starting | Status::Recording | Status::Paused
         )
 }
+
+/// Página de subida de YouTube Studio (pide iniciar sesión si hace falta).
+const YOUTUBE_UPLOAD_URL: &str = "https://www.youtube.com/upload";
 
 /// Nombre del archivo para mostrarlo al usuario.
 fn file_label(path: &std::path::Path) -> String {
@@ -1404,6 +1429,11 @@ fn default_output_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_youtube_upload_url_is_https() {
+        assert!(YOUTUBE_UPLOAD_URL.starts_with("https://www.youtube.com/"));
+    }
 
     #[test]
     fn the_camera_is_only_on_while_recording() {
