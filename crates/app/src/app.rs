@@ -389,6 +389,19 @@ impl GrabaloApp {
         }
     }
 
+    /// Muestra la última grabación seleccionada en Finder. Si ya no existe (la
+    /// movieron o la borraron) lo dice, en vez de abrir una carpeta cualquiera.
+    fn reveal_last_file(&mut self) {
+        let Some(path) = self.last_file.clone() else {
+            return;
+        };
+        if path.exists() {
+            let _ = Command::new("open").arg("-R").arg(&path).spawn();
+        } else {
+            self.message = format!("{} ya no existe: se movió o se borró.", file_label(&path));
+        }
+    }
+
     fn open_folder(&self) {
         let dir = self.out_dir();
         let _ = std::fs::create_dir_all(&dir);
@@ -426,8 +439,11 @@ impl GrabaloApp {
                 Event::Paused => self.status = Status::Paused,
                 Event::Stopped { path, stats } => {
                     self.status = Status::Idle;
-                    self.message =
-                        saved_message(stats, self.settings.system_audio, self.settings.microphone);
+                    self.message = format!(
+                        "{} · {}",
+                        saved_message(stats, self.settings.system_audio, self.settings.microphone),
+                        file_label(&path)
+                    );
                     self.last_file = Some(path);
                 }
                 Event::Interrupted {
@@ -1237,11 +1253,15 @@ impl eframe::App for GrabaloApp {
                 if self.status == Status::Idle && link(ui, "Ajustes", theme::MUTED).clicked() {
                     self.page = Page::Settings;
                 }
-                if self.status == Status::Idle
-                    && self.last_file.is_some()
-                    && link(ui, "Abrir carpeta", theme::MUTED).clicked()
-                {
-                    self.open_folder();
+                if self.status == Status::Idle && self.last_file.is_some() {
+                    ui.horizontal(|ui| {
+                        if link(ui, "Mostrar en Finder", theme::ACCENT).clicked() {
+                            self.reveal_last_file();
+                        }
+                        if link(ui, "Abrir carpeta", theme::MUTED).clicked() {
+                            self.open_folder();
+                        }
+                    });
                 }
 
                 // El alto de la ventana sigue al contenido: agregar una fila no rompe nada.
@@ -1262,6 +1282,14 @@ impl eframe::App for GrabaloApp {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
+}
+
+/// Nombre del archivo para mostrarlo al usuario.
+fn file_label(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// Mensaje al terminar. Avisa de lo que el usuario no se enteraría hasta
@@ -1347,6 +1375,13 @@ fn default_output_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_label_is_just_the_file_name() {
+        let p = std::path::Path::new("/Users/x/Movies/grabalo/grabalo-2026-12-23_09-14-02.mp4");
+        assert_eq!(file_label(p), "grabalo-2026-12-23_09-14-02.mp4");
+        assert_eq!(file_label(std::path::Path::new("/")), "/");
+    }
 
     #[test]
     fn a_window_that_shrank_content_is_resized_even_if_we_already_asked_before() {
