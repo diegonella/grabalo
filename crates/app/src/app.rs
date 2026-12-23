@@ -3,14 +3,14 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align, Layout, RichText};
-use grabalo_core::i18n::{tr, Key, Lang, LanguagePref};
+use grabalo_core::i18n::{tr, trf, Key, Lang, LanguagePref};
 use grabalo_core::pip::WebcamSettings;
 use grabalo_core::ports::{
     CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
 };
 use grabalo_core::settings::{
-    resolve_microphone, toggle_audio, AudioSources, HotkeySettings, Settings, DELAY_CHOICES,
-    FPS_CHOICES,
+    resolve_microphone, toggle_audio, AudioSources, HotkeyError, HotkeySettings, Settings,
+    DELAY_CHOICES, FPS_CHOICES,
 };
 use grabalo_macos::content::{DisplayInfo, WindowInfo};
 use grabalo_macos::microphones::MicInfo;
@@ -19,9 +19,9 @@ use grabalo_macos::writer::Stats;
 use crate::minibar::{self, BarAction};
 use crate::permission_ui::{self, Snapshot};
 
-use crate::hotkeys::{self, HotkeyAction, Hotkeys};
+use crate::hotkeys::{self, ApplyError, HotkeyAction, Hotkeys};
 use crate::overlay::{Outcome, Selector};
-use crate::recorder::{Cmd, Event, Recorder, WebcamConfig};
+use crate::recorder::{Cmd, Event, Failure, Recorder, WebcamConfig};
 use crate::store;
 use crate::theme;
 use crate::tray::{Tray, TrayAction};
@@ -139,6 +139,8 @@ impl GrabaloApp {
         theme::apply(&cc.egui_ctx);
 
         let (settings, load_warning) = store::load();
+        let system_languages = grabalo_macos::locale::preferred_languages();
+        let lang0 = settings.language.resolve(&system_languages);
 
         let ctx = cc.egui_ctx.clone();
         let recorder = Recorder::spawn({
@@ -151,24 +153,29 @@ impl GrabaloApp {
 
         // Si el tray o los atajos fallan, la app sigue siendo usable desde la ventana.
         let mut problems: Vec<String> = Vec::new();
-        let tray = match Tray::new({
+        let tray = match Tray::new(lang0, {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         }) {
             Ok(t) => Some(t),
             Err(e) => {
-                problems.push(format!("Sin ícono en la barra: {e}"));
+                problems.push(trf(lang0, Key::NoTrayIcon, &[&e.to_string()]));
                 None
             }
         };
         let hotkeys = match Hotkeys::new(&settings.hotkeys, move || ctx.request_repaint()) {
             Ok(h) => Some(h),
             Err(e) => {
-                problems.push(format!("Sin atajos globales ({e})"));
+                problems.push(trf(lang0, Key::NoGlobalHotkeys, &[&e.to_string()]));
                 None
             }
         };
-        problems.extend(load_warning);
+        problems.extend(load_warning.map(|w| match w {
+            store::LoadWarning::Unreadable { err, backup } => {
+                trf(lang0, Key::SettingsUnreadable, &[&err, &backup])
+            }
+            store::LoadWarning::CannotOpen(err) => trf(lang0, Key::SettingsCannotOpen, &[&err]),
+        }));
         let message = problems.join(" · ");
 
         Self {
@@ -196,7 +203,7 @@ impl GrabaloApp {
             measured_height: 236.0,
             fit_attempts: 0,
             perms: Snapshot::read(),
-            system_languages: grabalo_macos::locale::preferred_languages(),
+            system_languages,
             camera_requested: false,
             window_hidden: false,
             bar_live: None,
@@ -223,7 +230,7 @@ impl GrabaloApp {
     /// Guarda las preferencias. Un fallo no interrumpe nada: se avisa en la página.
     fn persist(&mut self) {
         if let Err(e) = store::save(&self.settings) {
-            self.settings_note = format!("No pude guardar los ajustes: {e}");
+            self.settings_note = trf(self.lang(), Key::SaveSettingsFailed, &[&e.to_string()]);
         }
     }
 
@@ -240,7 +247,14 @@ impl GrabaloApp {
                 self.settings_note.clear();
                 self.persist();
             }
-            Err(e) => self.settings_note = format!("No se pudo usar ese atajo: {e}"),
+            Err(e) => {
+                let lang = self.lang();
+                let why = match &e {
+                    ApplyError::Invalid(invalid) => tr(lang, hotkey_error_key(*invalid)).to_owned(),
+                    ApplyError::Register(reason) => reason.clone(),
+                };
+                self.settings_note = trf(lang, Key::HotkeyRejected, &[&why]);
+            }
         }
     }
 
@@ -261,11 +275,11 @@ impl GrabaloApp {
     // ---------------------------------------------------------------- acciones
 
     fn begin_selection(&mut self) {
+        let lang = self.lang();
         match self.displays.first().cloned() {
-            Some(d) => self.selector = Some(Selector::new(d)),
+            Some(d) => self.selector = Some(Selector::new(d, lang)),
             None => {
-                self.message =
-                    "Todavía no tengo los displays. Revisá el permiso de pantalla.".into();
+                self.message = tr(self.lang(), Key::NoDisplaysYet).into();
                 self.recorder.send(Cmd::ListDisplays);
             }
         }
@@ -285,7 +299,7 @@ impl GrabaloApp {
                     use_main_display: false,
                 }),
                 None => {
-                    self.message = "Elegí una ventana primero".into();
+                    self.message = tr(self.lang(), Key::PickWindowFirst).into();
                     None
                 }
             },
@@ -316,7 +330,7 @@ impl GrabaloApp {
             // La primera vez esto muestra el diálogo del sistema; si ya se negó
             // no hace nada visible y el aviso del panel explica el resto.
             grabalo_macos::permissions::request_screen_recording();
-            self.message = permission_ui::Problem::Screen.message().into();
+            self.message = permission_ui::Problem::Screen.message(self.lang()).into();
             return;
         }
         let Some(pending) = self.resolve_target() else {
@@ -405,7 +419,7 @@ impl GrabaloApp {
         if path.exists() {
             let _ = Command::new("open").arg("-R").arg(&path).spawn();
         } else {
-            self.message = format!("{} ya no existe: se movió o se borró.", file_label(&path));
+            self.message = trf(self.lang(), Key::FileGone, &[&file_label(&path)]);
         }
     }
 
@@ -417,15 +431,12 @@ impl GrabaloApp {
             return;
         };
         if !path.exists() {
-            self.message = format!("{} ya no existe: se movió o se borró.", file_label(&path));
+            self.message = trf(self.lang(), Key::FileGone, &[&file_label(&path)]);
             return;
         }
         let _ = Command::new("open").arg(YOUTUBE_UPLOAD_URL).spawn();
         let _ = Command::new("open").arg("-R").arg(&path).spawn();
-        self.message = format!(
-            "Arrastrá {} a la página de YouTube que se abrió.",
-            file_label(&path)
-        );
+        self.message = trf(self.lang(), Key::DragToYoutube, &[&file_label(&path)]);
     }
 
     fn open_folder(&self) {
@@ -459,7 +470,7 @@ impl GrabaloApp {
                     self.webcam.on_off();
                     self.settings.webcam.enabled = false;
                     self.persist();
-                    self.message = format!("No pude encender la cámara: {msg}");
+                    self.message = trf(self.lang(), Key::CameraFailed, &[&msg]);
                 }
                 Event::Started | Event::Resumed => self.status = Status::Recording,
                 Event::Paused => self.status = Status::Paused,
@@ -467,7 +478,12 @@ impl GrabaloApp {
                     self.status = Status::Idle;
                     self.message = format!(
                         "{} · {}",
-                        saved_message(stats, self.settings.system_audio, self.settings.microphone),
+                        saved_message(
+                            self.lang(),
+                            stats,
+                            self.settings.system_audio,
+                            self.settings.microphone
+                        ),
                         file_label(&path)
                     );
                     self.last_file = Some(path);
@@ -478,12 +494,17 @@ impl GrabaloApp {
                     reason,
                 } => {
                     self.status = Status::Idle;
+                    let lang = self.lang();
                     let saved = stats
                         .map(|s| {
-                            format!(" Se guardó lo grabado ({:.1} s).", s.duration.as_secs_f64())
+                            trf(
+                                lang,
+                                Key::SavedSoFar,
+                                &[&format!("{:.1}", s.duration.as_secs_f64())],
+                            )
                         })
                         .unwrap_or_default();
-                    self.message = format!("La grabación se detuvo: {reason}.{saved}");
+                    self.message = trf(lang, Key::RecordingStopped, &[&reason, &saved]);
                     self.last_file = Some(path);
                 }
                 Event::Failed(msg) => {
@@ -491,7 +512,13 @@ impl GrabaloApp {
                     if matches!(self.status, Status::Starting | Status::Stopping) {
                         self.status = Status::Idle;
                     }
-                    self.message = msg;
+                    self.message = match msg {
+                        Failure::NoDisplay => tr(self.lang(), Key::NoDisplayFound).to_owned(),
+                        Failure::CreateDir { dir, err } => {
+                            trf(self.lang(), Key::CreateDirFailed, &[&dir, &err])
+                        }
+                        Failure::Other(text) => text,
+                    };
                 }
             }
         }
@@ -530,12 +557,12 @@ impl GrabaloApp {
                 },
                 HotkeyAction::Pause => self.toggle_pause(),
                 HotkeyAction::Pip => match self.webcam.toggle_visible() {
-                    Some(true) => self.message = "Webcam visible en el video".into(),
-                    Some(false) => self.message = "Webcam oculta en el video".into(),
+                    Some(true) => self.message = tr(self.lang(), Key::WebcamShownMsg).into(),
+                    Some(false) => self.message = tr(self.lang(), Key::WebcamHiddenMsg).into(),
                     None if self.settings.webcam.enabled => {
-                        self.message = "La webcam se enciende al empezar a grabar".into();
+                        self.message = tr(self.lang(), Key::WebcamTurnsOnMsg).into();
                     }
-                    None => self.message = "La webcam está apagada: activala en el panel".into(),
+                    None => self.message = tr(self.lang(), Key::WebcamOffMsg).into(),
                 },
             }
         }
@@ -588,13 +615,14 @@ impl GrabaloApp {
             && self.webcam.is_active();
         if wanted {
             let monitor = ctx.input(|i| i.viewport().monitor_size);
+            let lang = self.lang();
             let saved = self.float_live.or(self.settings.webcam.float_pos);
             let origin = *self
                 .float_origin
                 .get_or_insert_with(|| webcam_ui::float_origin(saved, monitor));
             if let Some(pos) = self
                 .webcam
-                .show_float(ctx, self.settings.webcam.shape, origin)
+                .show_float(ctx, self.settings.webcam.shape, origin, lang)
             {
                 self.float_live = Some(pos);
             }
@@ -645,14 +673,18 @@ impl GrabaloApp {
                 .bar_origin
                 .get_or_insert_with(|| minibar::bar_origin(saved, monitor));
             let h = &self.settings.hotkeys;
-            let hint = format!(
-                "{} detiene · {} pausa",
-                hotkeys::describe(h, h.record_key),
-                hotkeys::describe(h, h.pause_key)
+            let lang = self.lang();
+            let hint = trf(
+                lang,
+                Key::TipStopPause,
+                &[
+                    &hotkeys::describe(h, h.record_key),
+                    &hotkeys::describe(h, h.pause_key),
+                ],
             );
             let time = format_duration(self.recorder.elapsed());
             let paused = self.status == Status::Paused;
-            let (pos, action) = minibar::show(ctx, origin, &time, paused, &hint);
+            let (pos, action) = minibar::show(ctx, origin, &time, paused, &hint, lang);
             if pos.is_some() {
                 self.bar_live = pos;
             }
@@ -726,17 +758,42 @@ impl GrabaloApp {
     // ---------------------------------------------------------------------- UI
 
     fn mode_chips(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         let gap = ui.spacing().item_spacing.x;
         let w = (ui.available_width() - gap * 2.0) / 3.0;
         ui.horizontal(|ui| {
-            if widgets::chip(ui, Icon::Screen, "Pantalla", self.mode == Mode::Screen, w).clicked() {
+            if widgets::chip(
+                ui,
+                Icon::Screen,
+                tr(lang, Key::ModeScreen),
+                self.mode == Mode::Screen,
+                w,
+            )
+            .clicked()
+            {
                 self.mode = Mode::Screen;
             }
-            if widgets::chip(ui, Icon::Window, "Ventana", self.mode == Mode::Window, w).clicked() {
+            if widgets::chip(
+                ui,
+                Icon::Window,
+                tr(lang, Key::ModeWindow),
+                self.mode == Mode::Window,
+                w,
+            )
+            .clicked()
+            {
                 self.mode = Mode::Window;
                 self.recorder.send(Cmd::ListWindows);
             }
-            if widgets::chip(ui, Icon::Area, "Área", self.mode == Mode::Area, w).clicked() {
+            if widgets::chip(
+                ui,
+                Icon::Area,
+                tr(lang, Key::ModeArea),
+                self.mode == Mode::Area,
+                w,
+            )
+            .clicked()
+            {
                 self.mode = Mode::Area;
                 if self.area.is_none() {
                     self.begin_selection();
@@ -746,17 +803,18 @@ impl GrabaloApp {
     }
 
     fn area_row(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         ui.horizontal(|ui| {
             let text = match self.area {
                 Some(r) => format!("{} × {} pt", r.width, r.height),
-                None => "Sin área seleccionada".into(),
+                None => tr(lang, Key::NoAreaSelected).into(),
             };
             ui.label(RichText::new(text).size(12.0).color(theme::MUTED));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let label = if self.area.is_some() {
-                    "Cambiar"
+                    tr(lang, Key::Change)
                 } else {
-                    "Elegir"
+                    tr(lang, Key::Choose)
                 };
                 if link(ui, label, theme::ACCENT).clicked() {
                     self.begin_selection();
@@ -767,6 +825,7 @@ impl GrabaloApp {
 
     /// Selector de micrófono. Solo se muestra con el micrófono activado.
     fn microphone_row(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         let saved = self.settings.microphone_device.clone();
         let connected = resolve_microphone(
             saved.as_deref(),
@@ -778,8 +837,8 @@ impl GrabaloApp {
             .find(|m| m.is_default)
             .map(|m| m.name.clone());
         let default_label = match &default_name {
-            Some(name) => format!("Predeterminado ({})", truncate(name, 24)),
-            None => "Predeterminado del sistema".to_owned(),
+            Some(name) => trf(lang, Key::DefaultMicNamed, &[&truncate(name, 24)]),
+            None => tr(lang, Key::DefaultMicSystem).to_owned(),
         };
         let current = match &connected {
             Some(id) => self
@@ -806,7 +865,7 @@ impl GrabaloApp {
         }
         if saved.is_some() && connected.is_none() && !self.microphones.is_empty() {
             ui.label(
-                RichText::new("El micrófono elegido no está conectado: se usa el predeterminado.")
+                RichText::new(tr(lang, Key::MicNotConnected))
                     .size(10.5)
                     .color(theme::MUTED),
             );
@@ -814,11 +873,12 @@ impl GrabaloApp {
     }
 
     fn window_row(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         let current = self
             .window_id
             .and_then(|id| self.windows.iter().find(|w| w.id == id))
             .map(|w| truncate(&w.label(), 30))
-            .unwrap_or_else(|| "Elegí una ventana".into());
+            .unwrap_or_else(|| tr(lang, Key::PickAWindow).into());
 
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 66.0).max(120.0);
@@ -827,7 +887,7 @@ impl GrabaloApp {
                 .selected_text(RichText::new(current).size(12.5))
                 .show_ui(ui, |ui| {
                     if self.windows.is_empty() {
-                        ui.label(RichText::new("No hay ventanas disponibles").color(theme::MUTED));
+                        ui.label(RichText::new(tr(lang, Key::NoWindows)).color(theme::MUTED));
                     }
                     for w in &self.windows {
                         ui.selectable_value(
@@ -837,15 +897,20 @@ impl GrabaloApp {
                         );
                     }
                 });
-            if link(ui, "Actualizar", theme::MUTED).clicked() {
+            if link(ui, tr(lang, Key::Refresh), theme::MUTED).clicked() {
                 self.recorder.send(Cmd::ListWindows);
             }
         });
     }
 
     fn delay_row(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Retraso").size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(tr(lang, Key::Delay))
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
             let gap = ui.spacing().item_spacing.x;
             let w = (ui.available_width() - gap * (DELAY_CHOICES.len() as f32 - 1.0))
                 / DELAY_CHOICES.len() as f32;
@@ -893,10 +958,11 @@ impl GrabaloApp {
     }
 
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
-        if link(ui, "‹ Volver", theme::MUTED).clicked() {
+        let lang = self.lang();
+        if link(ui, tr(lang, Key::Back), theme::MUTED).clicked() {
             self.page = Page::Main;
         }
-        ui.label(RichText::new("Ajustes").size(18.0).strong());
+        ui.label(RichText::new(tr(lang, Key::Settings)).size(18.0).strong());
         ui.add_space(4.0);
 
         let mut changed = false;
@@ -906,7 +972,7 @@ impl GrabaloApp {
             changed = true;
         }
 
-        section(ui, "Video");
+        section(ui, tr(lang, Key::SectionVideo));
         ui.horizontal(|ui| {
             let w = (ui.available_width() - ui.spacing().item_spacing.x * 2.0) / 3.0;
             for fps in FPS_CHOICES {
@@ -935,7 +1001,7 @@ impl GrabaloApp {
         if widgets::toggle(
             ui,
             Icon::Area,
-            "Mostrar cursor",
+            tr(lang, Key::ShowCursor),
             self.settings.show_cursor,
             half * 2.0,
         )
@@ -947,7 +1013,7 @@ impl GrabaloApp {
         if widgets::toggle(
             ui,
             Icon::Window,
-            "Ocultar la ventana mientras grabo",
+            tr(lang, Key::HideWindowWhileRecording),
             self.settings.hide_window_while_recording,
             half * 2.0,
         )
@@ -957,24 +1023,24 @@ impl GrabaloApp {
             changed = true;
         }
         ui.label(
-            RichText::new("Los controles quedan en la barra de menú y en los atajos.")
+            RichText::new(tr(lang, Key::HideWindowNote))
                 .size(10.5)
                 .color(theme::MUTED),
         );
 
-        section(ui, "Webcam");
-        if self.webcam.settings_ui(ui, &mut self.settings.webcam) {
+        section(ui, tr(lang, Key::Webcam));
+        if self.webcam.settings_ui(ui, &mut self.settings.webcam, lang) {
             changed = true;
         }
 
-        section(ui, "Carpeta de destino");
+        section(ui, tr(lang, Key::SectionDestination));
         ui.label(
             RichText::new(truncate(&self.out_dir().display().to_string(), 42))
                 .size(11.5)
                 .color(theme::MUTED),
         );
         ui.horizontal(|ui| {
-            if link(ui, "Cambiar…", theme::ACCENT).clicked() {
+            if link(ui, tr(lang, Key::ChangeEllipsis), theme::ACCENT).clicked() {
                 if let Some(dir) = rfd::FileDialog::new()
                     .set_directory(self.out_dir())
                     .pick_folder()
@@ -983,14 +1049,15 @@ impl GrabaloApp {
                     changed = true;
                 }
             }
-            if self.settings.output_dir.is_some() && link(ui, "Restablecer", theme::MUTED).clicked()
+            if self.settings.output_dir.is_some()
+                && link(ui, tr(lang, Key::Reset), theme::MUTED).clicked()
             {
                 self.settings.output_dir = None;
                 changed = true;
             }
         });
 
-        section(ui, "Atajos globales");
+        section(ui, tr(lang, Key::SectionHotkeys));
         let mut hk = self.settings.hotkeys.clone();
         ui.horizontal(|ui| {
             let w = (ui.available_width() - ui.spacing().item_spacing.x * 3.0) / 4.0;
@@ -1007,17 +1074,21 @@ impl GrabaloApp {
         });
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Grabar / detener")
+                RichText::new(tr(lang, Key::HotkeyRecordStop))
                     .size(12.0)
                     .color(theme::MUTED),
             );
             key_picker(ui, "rec-key", &mut hk.record_key);
-            ui.label(RichText::new("Pausar").size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(tr(lang, Key::Pause))
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
             key_picker(ui, "pause-key", &mut hk.pause_key);
         });
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Mostrar / ocultar webcam")
+                RichText::new(tr(lang, Key::HotkeyToggleWebcam))
                     .size(12.0)
                     .color(theme::MUTED),
             );
@@ -1026,12 +1097,12 @@ impl GrabaloApp {
         if hk != self.settings.hotkeys {
             match hk.validate() {
                 Ok(()) => self.apply_hotkeys(hk),
-                Err(e) => self.settings_note = e.to_owned(),
+                Err(e) => self.settings_note = tr(self.lang(), hotkey_error_key(e)).to_owned(),
             }
         }
 
         ui.add_space(4.0);
-        if link(ui, "Restablecer todo", theme::MUTED).clicked() {
+        if link(ui, tr(lang, Key::ResetAll), theme::MUTED).clicked() {
             let defaults = Settings::default();
             let hk = defaults.hotkeys.clone();
             self.settings = Settings {
@@ -1054,6 +1125,7 @@ impl GrabaloApp {
     }
 
     fn idle_ui(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         self.mode_chips(ui);
         match self.mode {
             Mode::Area => self.area_row(ui),
@@ -1063,7 +1135,7 @@ impl GrabaloApp {
 
         let audio_on = self.settings.system_audio || self.settings.microphone;
         let full = ui.available_width();
-        if widgets::toggle(ui, Icon::Speaker, "Audio", audio_on, full).clicked() {
+        if widgets::toggle(ui, Icon::Speaker, tr(lang, Key::Audio), audio_on, full).clicked() {
             let (now, remembered) = toggle_audio(
                 (self.settings.system_audio, self.settings.microphone),
                 self.audio_memory,
@@ -1088,7 +1160,7 @@ impl GrabaloApp {
                 if widgets::toggle(
                     ui,
                     Icon::Speaker,
-                    "Sistema",
+                    tr(lang, Key::AudioSystem),
                     self.settings.system_audio,
                     half,
                 )
@@ -1097,8 +1169,14 @@ impl GrabaloApp {
                     self.settings.system_audio = !self.settings.system_audio;
                     self.persist();
                 }
-                if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half)
-                    .clicked()
+                if widgets::toggle(
+                    ui,
+                    Icon::Mic,
+                    tr(lang, Key::AudioMicrophone),
+                    self.settings.microphone,
+                    half,
+                )
+                .clicked()
                 {
                     self.settings.microphone = !self.settings.microphone;
                     self.persist();
@@ -1117,7 +1195,7 @@ impl GrabaloApp {
         // Mismo interruptor que en Ajustes, pero a mano: es algo que se enciende
         // y apaga seguido, y la cámara prendida deja el punto verde del sistema.
         let full = ui.available_width();
-        let cam_label = "Webcam";
+        let cam_label = tr(lang, Key::Webcam);
         if widgets::toggle(
             ui,
             Icon::Camera,
@@ -1133,7 +1211,7 @@ impl GrabaloApp {
         }
         if self.settings.webcam.enabled && !self.webcam.is_active() {
             ui.label(
-                RichText::new("La cámara se enciende solo al grabar.")
+                RichText::new(tr(lang, Key::WebcamOnlyWhileRecording))
                     .size(10.5)
                     .color(theme::MUTED),
             );
@@ -1143,13 +1221,14 @@ impl GrabaloApp {
 
         if self.webcam.is_active() {
             ui.horizontal(|ui| {
-                self.webcam.preview(ui, 56.0, self.settings.webcam.shape);
+                self.webcam
+                    .preview(ui, 56.0, self.settings.webcam.shape, lang);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Webcam activa").size(12.5));
+                    ui.label(RichText::new(tr(lang, Key::WebcamActive)).size(12.5));
                     let hint = if self.webcam.is_visible() {
-                        "Se verá en el video"
+                        tr(lang, Key::WebcamWillShow)
                     } else {
-                        "Oculta en el video"
+                        tr(lang, Key::WebcamHiddenInVideo)
                     };
                     ui.label(RichText::new(hint).size(11.0).color(theme::MUTED));
                 });
@@ -1164,11 +1243,11 @@ impl GrabaloApp {
         for problem in &problems {
             ui.add_space(4.0);
             ui.label(
-                RichText::new(problem.message())
+                RichText::new(problem.message(lang))
                     .size(11.5)
                     .color(theme::TEXT),
             );
-            if link(ui, "Abrir Ajustes del Sistema", theme::ACCENT).clicked() {
+            if link(ui, tr(lang, Key::OpenSystemSettings), theme::ACCENT).clicked() {
                 permission_ui::open_settings(*problem);
             }
         }
@@ -1176,13 +1255,18 @@ impl GrabaloApp {
 
         ui.add_space(2.0);
         let busy = matches!(self.status, Status::Starting | Status::Countdown);
-        let label = if busy { "Iniciando…" } else { "Grabar" };
+        let label = if busy {
+            tr(lang, Key::Starting)
+        } else {
+            tr(lang, Key::Record)
+        };
         if widgets::record_button(ui, label, !busy && !blocked).clicked() {
             self.begin_start();
         }
     }
 
     fn countdown_ui(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         let remaining = self
             .countdown_deadline
             .map(|d| d.saturating_duration_since(Instant::now()))
@@ -1198,18 +1282,19 @@ impl GrabaloApp {
                     .color(theme::ACCENT),
             );
             ui.label(
-                RichText::new("La grabación empieza en…")
+                RichText::new(tr(lang, Key::CountdownStarts))
                     .size(12.0)
                     .color(theme::MUTED),
             );
             ui.add_space(10.0);
             if self.webcam.is_active() {
                 // Para ver cómo salís antes de que empiece.
-                self.webcam.preview(ui, 96.0, self.settings.webcam.shape);
+                self.webcam
+                    .preview(ui, 96.0, self.settings.webcam.shape, lang);
                 ui.add_space(10.0);
             }
             if widgets::round_button(ui, Icon::Close, 40.0, false)
-                .on_hover_text("Cancelar")
+                .on_hover_text(tr(lang, Key::Cancel))
                 .clicked()
             {
                 self.cancel_countdown();
@@ -1218,6 +1303,7 @@ impl GrabaloApp {
     }
 
     fn recording_ui(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang();
         let stopping = self.status == Status::Stopping;
         let paused = self.status == Status::Paused;
 
@@ -1230,14 +1316,15 @@ impl GrabaloApp {
                     .color(if paused { theme::MUTED } else { theme::TEXT }),
             );
             let (status, color) = match self.status {
-                Status::Stopping => ("Guardando…", theme::MUTED),
-                Status::Paused => ("En pausa", theme::MUTED),
-                _ => ("Grabando", theme::ACCENT),
+                Status::Stopping => (tr(lang, Key::Saving), theme::MUTED),
+                Status::Paused => (tr(lang, Key::Paused), theme::MUTED),
+                _ => (tr(lang, Key::Recording), theme::ACCENT),
             };
             ui.label(RichText::new(status).size(12.0).color(color));
             if self.webcam.is_active() {
                 ui.add_space(6.0);
-                self.webcam.preview(ui, 64.0, self.settings.webcam.shape);
+                self.webcam
+                    .preview(ui, 64.0, self.settings.webcam.shape, lang);
             }
             ui.add_space(8.0);
 
@@ -1267,6 +1354,7 @@ impl eframe::App for GrabaloApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let lang = self.lang();
         self.drain_events();
         self.reconcile_camera();
         self.drain_tray(ctx);
@@ -1279,7 +1367,7 @@ impl eframe::App for GrabaloApp {
         if let Some(tray) = &self.tray {
             // Solo el punto, sin texto: un ícono angosto tiene más chances de entrar
             // en una barra de menú llena. El cronómetro está en la mini barra.
-            tray.sync(recording, self.status == Status::Paused);
+            tray.sync(recording, self.status == Status::Paused, self.lang());
         }
         self.sync_window_visibility(ctx);
         egui::CentralPanel::default()
@@ -1315,28 +1403,37 @@ impl eframe::App for GrabaloApp {
                 }
                 if self.hotkeys.is_some() && self.status == Status::Idle {
                     let h = &self.settings.hotkeys;
-                    let mut hint = format!(
-                        "{} grabar/detener  ·  {} pausar",
-                        hotkeys::describe(h, h.record_key),
-                        hotkeys::describe(h, h.pause_key)
+                    let mut hint = trf(
+                        lang,
+                        Key::HintRecordPause,
+                        &[
+                            &hotkeys::describe(h, h.record_key),
+                            &hotkeys::describe(h, h.pause_key),
+                        ],
                     );
                     if self.webcam.is_active() {
-                        hint.push_str(&format!("  ·  {} webcam", hotkeys::describe(h, h.pip_key)));
+                        hint.push_str(&trf(
+                            lang,
+                            Key::HintWebcamSuffix,
+                            &[&hotkeys::describe(h, h.pip_key)],
+                        ));
                     }
                     ui.label(RichText::new(hint).size(10.5).color(theme::MUTED));
                 }
-                if self.status == Status::Idle && link(ui, "Ajustes", theme::MUTED).clicked() {
+                if self.status == Status::Idle
+                    && link(ui, tr(lang, Key::Settings), theme::MUTED).clicked()
+                {
                     self.page = Page::Settings;
                 }
                 if self.status == Status::Idle && self.last_file.is_some() {
                     ui.horizontal(|ui| {
-                        if link(ui, "Mostrar en Finder", theme::ACCENT).clicked() {
+                        if link(ui, tr(lang, Key::ShowInFinder), theme::ACCENT).clicked() {
                             self.reveal_last_file();
                         }
-                        if link(ui, "Subir a YouTube", theme::ACCENT).clicked() {
+                        if link(ui, tr(lang, Key::UploadToYoutube), theme::ACCENT).clicked() {
                             self.upload_to_youtube();
                         }
-                        if link(ui, "Abrir carpeta", theme::MUTED).clicked() {
+                        if link(ui, tr(lang, Key::OpenFolder), theme::MUTED).clicked() {
                             self.open_folder();
                         }
                     });
@@ -1386,23 +1483,36 @@ fn file_label(path: &std::path::Path) -> String {
 
 /// Mensaje al terminar. Avisa de lo que el usuario no se enteraría hasta
 /// reproducir el archivo: audio pedido que no llegó, o fragmentos perdidos.
-fn saved_message(stats: Option<Stats>, want_system: bool, want_mic: bool) -> String {
+fn hotkey_error_key(e: HotkeyError) -> Key {
+    match e {
+        HotkeyError::NeedModifier => Key::HkNeedModifier,
+        HotkeyError::LettersOnly => Key::HkLettersOnly,
+        HotkeyError::Distinct => Key::HkDistinct,
+    }
+}
+
+fn saved_message(lang: Lang, stats: Option<Stats>, want_system: bool, want_mic: bool) -> String {
     let Some(s) = stats else {
-        return "Guardado".into();
+        return tr(lang, Key::Saved).into();
     };
-    let mut text = format!("Guardado · {:.1} s", s.duration.as_secs_f64());
+    let mut text = trf(
+        lang,
+        Key::SavedWithSecs,
+        &[&format!("{:.1}", s.duration.as_secs_f64())],
+    );
     // ScreenCaptureKit no da error si el micrófono elegido no existe: simplemente
     // no entrega audio. Sin este aviso la grabación saldría muda sin que se note.
     if want_mic && s.mic_buffers == 0 {
-        text.push_str(" · Atención: no se grabó el micrófono");
+        text.push_str(tr(lang, Key::WarnNoMic));
     }
     if want_system && s.audio_buffers == 0 {
-        text.push_str(" · Atención: no se grabó el audio del sistema");
+        text.push_str(tr(lang, Key::WarnNoSystemAudio));
     }
     if s.audio_dropped > 0 {
-        text.push_str(&format!(
-            " · Atención: se perdieron {} fragmentos de audio",
-            s.audio_dropped
+        text.push_str(&trf(
+            lang,
+            Key::WarnDroppedAudio,
+            &[&s.audio_dropped.to_string()],
         ));
     }
     text
@@ -1542,13 +1652,13 @@ mod tests {
 
     #[test]
     fn a_clean_recording_gets_no_warning() {
-        let m = saved_message(Some(stats(500, 900, 0)), true, true);
+        let m = saved_message(Lang::Es, Some(stats(500, 900, 0)), true, true);
         assert_eq!(m, "Guardado · 10.0 s");
     }
 
     #[test]
     fn a_requested_microphone_that_delivered_nothing_is_called_out() {
-        let m = saved_message(Some(stats(500, 0, 0)), true, true);
+        let m = saved_message(Lang::Es, Some(stats(500, 0, 0)), true, true);
         assert!(m.contains("no se grabó el micrófono"), "{m}");
         assert!(!m.contains("sistema"), "{m}");
     }
@@ -1557,22 +1667,22 @@ mod tests {
     fn silence_is_only_a_problem_for_sources_that_were_requested() {
         // Micrófono apagado en Ajustes: 0 buffers es lo esperado.
         assert_eq!(
-            saved_message(Some(stats(500, 0, 0)), true, false),
+            saved_message(Lang::Es, Some(stats(500, 0, 0)), true, false),
             "Guardado · 10.0 s"
         );
-        let m = saved_message(Some(stats(0, 900, 0)), true, true);
+        let m = saved_message(Lang::Es, Some(stats(0, 900, 0)), true, true);
         assert!(m.contains("no se grabó el audio del sistema"), "{m}");
     }
 
     #[test]
     fn dropped_audio_is_reported_with_its_count() {
-        let m = saved_message(Some(stats(500, 900, 7)), true, true);
+        let m = saved_message(Lang::Es, Some(stats(500, 900, 7)), true, true);
         assert!(m.contains("7 fragmentos"), "{m}");
     }
 
     #[test]
     fn missing_stats_still_confirms_the_save() {
-        assert_eq!(saved_message(None, true, true), "Guardado");
+        assert_eq!(saved_message(Lang::Es, None, true, true), "Guardado");
     }
 
     #[test]

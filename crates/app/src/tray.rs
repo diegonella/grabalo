@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver};
 
+use grabalo_core::i18n::{tr, Key, Lang};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
@@ -19,23 +20,27 @@ pub enum TrayAction {
 pub struct Tray {
     // Si se suelta, el ícono desaparece de la barra.
     _icon: TrayIcon,
+    show: MenuItem,
     record: MenuItem,
     pause: MenuItem,
     stop: MenuItem,
-    /// Último (grabando, pausado) aplicado: evita rehacer el ícono en cada repintado.
-    applied: Cell<Option<(bool, bool)>>,
+    folder: MenuItem,
+    quit: MenuItem,
+    /// Último (grabando, pausado, idioma) aplicado: evita rehacer el menú y el
+    /// ícono en cada repintado.
+    applied: Cell<Option<(bool, bool, Lang)>>,
     pub actions: Receiver<TrayAction>,
 }
 
 impl Tray {
     /// `wake` despierta el loop de egui cuando el usuario toca el menú.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
-        let show = MenuItem::new("Mostrar Grabalo", true, None);
-        let record = MenuItem::new("Grabar pantalla", true, None);
-        let pause = MenuItem::new("Pausar", false, None);
-        let stop = MenuItem::new("Detener", false, None);
-        let folder = MenuItem::new("Abrir carpeta de grabaciones", true, None);
-        let quit = MenuItem::new("Salir", true, None);
+    pub fn new(lang: Lang, wake: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+        let show = MenuItem::new(tr(lang, Key::TrayShow), true, None);
+        let record = MenuItem::new(tr(lang, Key::TrayRecordScreen), true, None);
+        let pause = MenuItem::new(tr(lang, Key::Pause), false, None);
+        let stop = MenuItem::new(tr(lang, Key::Stop), false, None);
+        let folder = MenuItem::new(tr(lang, Key::TrayOpenRecordings), true, None);
+        let quit = MenuItem::new(tr(lang, Key::TrayQuit), true, None);
 
         let menu = Menu::new();
         menu.append_items(&[
@@ -79,24 +84,34 @@ impl Tray {
 
         Ok(Self {
             _icon: icon,
+            show,
             record,
             pause,
             stop,
+            folder,
+            quit,
             applied: Cell::new(None),
             actions,
         })
     }
 
-    /// Habilita/deshabilita los ítems y cambia el ícono según el estado.
-    pub fn sync(&self, recording: bool, paused: bool) {
-        if self.applied.get() == Some((recording, paused)) {
+    /// Habilita/deshabilita los ítems, traduce sus textos y cambia el ícono
+    /// según el estado. Si el usuario cambia de idioma en Ajustes, el menú se
+    /// actualiza en el acto.
+    pub fn sync(&self, recording: bool, paused: bool, lang: Lang) {
+        if self.applied.get() == Some((recording, paused, lang)) {
             return;
         }
-        self.applied.set(Some((recording, paused)));
+        self.applied.set(Some((recording, paused, lang)));
+        self.show.set_text(tr(lang, Key::TrayShow));
+        self.record.set_text(tr(lang, Key::TrayRecordScreen));
+        self.folder.set_text(tr(lang, Key::TrayOpenRecordings));
+        self.quit.set_text(tr(lang, Key::TrayQuit));
         self.record.set_enabled(!recording);
         self.pause.set_enabled(recording);
         self.pause
-            .set_text(if paused { "Reanudar" } else { "Pausar" });
+            .set_text(tr(lang, if paused { Key::Resume } else { Key::Pause }));
+        self.stop.set_text(tr(lang, Key::Stop));
         self.stop.set_enabled(recording);
         if let Ok(icon) = dot_icon(recording && !paused) {
             let _ = self._icon.set_icon(Some(icon));

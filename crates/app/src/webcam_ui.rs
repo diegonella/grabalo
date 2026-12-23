@@ -12,6 +12,7 @@ use eframe::egui::{
     Sense, TextureHandle, TextureOptions, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
 };
 use grabalo_core::compose::preview_rgba;
+use grabalo_core::i18n::{tr, Key, Lang};
 use grabalo_core::pip::{PipCorner, PipShape, PipSize, WebcamSettings, SIZE_PCT_MAX, SIZE_PCT_MIN};
 use grabalo_macos::camera::{CameraInfo, SharedCamera};
 
@@ -160,7 +161,7 @@ impl WebcamUi {
     }
 
     /// Dibuja la vista previa de `side` puntos con la forma elegida.
-    pub fn preview(&mut self, ui: &mut egui::Ui, side: f32, shape: PipShape) {
+    pub fn preview(&mut self, ui: &mut egui::Ui, side: f32, shape: PipShape, lang: Lang) {
         self.refresh_texture(ui.ctx());
         let (rect, _) = ui.allocate_exact_size(vec2(side, side), egui::Sense::hover());
         let rounding = match shape {
@@ -194,7 +195,7 @@ impl WebcamUi {
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "Oculta",
+                tr(lang, Key::HiddenShort),
                 FontId::proportional(11.5),
                 theme::TEXT,
             );
@@ -213,6 +214,7 @@ impl WebcamUi {
         ctx: &egui::Context,
         shape: PipShape,
         origin: Pos2,
+        lang: Lang,
     ) -> Option<(i32, i32)> {
         let builder = ViewportBuilder::default()
             .with_title("grabalo · webcam")
@@ -232,7 +234,7 @@ impl WebcamUi {
                     .frame(egui::Frame::none())
                     .show(ctx, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
-                        self.preview(ui, FLOAT_SIDE, shape);
+                        self.preview(ui, FLOAT_SIDE, shape, lang);
                         let area = egui::Rect::from_min_size(Pos2::ZERO, Vec2::splat(FLOAT_SIDE));
                         let drag = ui.interact(area, ui.id().with("float-drag"), Sense::drag());
                         if drag.hovered() {
@@ -251,10 +253,18 @@ impl WebcamUi {
     }
 
     /// Controles de la sección Webcam en Ajustes. Devuelve `true` si algo cambió.
-    pub fn settings_ui(&mut self, ui: &mut egui::Ui, w: &mut WebcamSettings) -> bool {
+    pub fn settings_ui(&mut self, ui: &mut egui::Ui, w: &mut WebcamSettings, lang: Lang) -> bool {
         let mut changed = false;
         let full = ui.available_width();
-        if widgets::toggle(ui, Icon::Camera, "Webcam sobre el video", w.enabled, full).clicked() {
+        if widgets::toggle(
+            ui,
+            Icon::Camera,
+            tr(lang, Key::WebcamOverVideo),
+            w.enabled,
+            full,
+        )
+        .clicked()
+        {
             w.enabled = !w.enabled;
             changed = true;
         }
@@ -267,8 +277,8 @@ impl WebcamUi {
         ui.horizontal(|ui| {
             let width = (ui.available_width() - gap) / 2.0;
             for (shape, label) in [
-                (PipShape::Circle, "Círculo"),
-                (PipShape::Square, "Cuadrado"),
+                (PipShape::Circle, tr(lang, Key::ShapeCircle)),
+                (PipShape::Square, tr(lang, Key::ShapeSquare)),
             ] {
                 if widgets::pill(ui, label, w.shape == shape, width).clicked() {
                     w.shape = shape;
@@ -279,9 +289,9 @@ impl WebcamUi {
         ui.horizontal(|ui| {
             let width = (ui.available_width() - gap * 2.0) / 3.0;
             for (size, label) in [
-                (PipSize::Small, "Chica"),
-                (PipSize::Medium, "Media"),
-                (PipSize::Large, "Grande"),
+                (PipSize::Small, tr(lang, Key::SizeSmall)),
+                (PipSize::Medium, tr(lang, Key::SizeMedium)),
+                (PipSize::Large, tr(lang, Key::SizeLarge)),
             ] {
                 // Un preset está activo solo si no hay un tamaño libre que lo pise.
                 let active = w.size_pct.is_none() && w.size == size;
@@ -293,7 +303,11 @@ impl WebcamUi {
             }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Tamaño").size(12.0).color(theme::MUTED));
+            ui.label(
+                RichText::new(tr(lang, Key::SizeLabel))
+                    .size(12.0)
+                    .color(theme::MUTED),
+            );
             let mut pct = w.size_percent();
             let slider = egui::Slider::new(&mut pct, SIZE_PCT_MIN..=SIZE_PCT_MAX)
                 .suffix(" %")
@@ -305,12 +319,12 @@ impl WebcamUi {
         });
         for row in [
             [
-                (PipCorner::TopLeft, "Arriba izq."),
-                (PipCorner::TopRight, "Arriba der."),
+                (PipCorner::TopLeft, tr(lang, Key::CornerTopLeft)),
+                (PipCorner::TopRight, tr(lang, Key::CornerTopRight)),
             ],
             [
-                (PipCorner::BottomLeft, "Abajo izq."),
-                (PipCorner::BottomRight, "Abajo der."),
+                (PipCorner::BottomLeft, tr(lang, Key::CornerBottomLeft)),
+                (PipCorner::BottomRight, tr(lang, Key::CornerBottomRight)),
             ],
         ] {
             ui.horizontal(|ui| {
@@ -327,7 +341,7 @@ impl WebcamUi {
         if widgets::toggle(
             ui,
             Icon::Window,
-            "Vista previa flotante al grabar",
+            tr(lang, Key::FloatingPreview),
             w.float_preview,
             full,
         )
@@ -338,7 +352,7 @@ impl WebcamUi {
         }
         if w.float_preview {
             ui.label(
-                RichText::new("No sale en el video. Arrastrala donde quieras.")
+                RichText::new(tr(lang, Key::FloatingPreviewNote))
                     .size(10.5)
                     .color(theme::MUTED),
             );
@@ -349,13 +363,13 @@ impl WebcamUi {
                 .device_id
                 .as_ref()
                 .and_then(|id| self.cameras.iter().find(|c| &c.id == id))
-                .map_or("Predeterminada".to_owned(), |c| c.name.clone());
+                .map_or(tr(lang, Key::CameraDefault).to_owned(), |c| c.name.clone());
             egui::ComboBox::from_id_salt("camera-picker")
                 .width(full)
                 .selected_text(RichText::new(current).size(12.5))
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut w.device_id, None, "Predeterminada")
+                        .selectable_value(&mut w.device_id, None, tr(lang, Key::CameraDefault))
                         .changed();
                     for cam in &self.cameras {
                         changed |= ui
@@ -366,7 +380,7 @@ impl WebcamUi {
         }
 
         ui.label(
-            RichText::new("La cámara solo se enciende mientras grabás.")
+            RichText::new(tr(lang, Key::CameraOnlyWhileRecording))
                 .size(10.5)
                 .color(theme::MUTED),
         );

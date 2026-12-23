@@ -18,6 +18,23 @@ pub enum HotkeyAction {
     Pip,
 }
 
+/// Por qué no se pudieron aplicar unos atajos. El texto de `Invalid` lo pone la
+/// interfaz en el idioma elegido; `Register` trae el motivo del sistema.
+#[derive(Debug)]
+pub enum ApplyError {
+    Invalid(grabalo_core::settings::HotkeyError),
+    Register(String),
+}
+
+impl std::fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(e) => write!(f, "invalid shortcuts: {e:?}"),
+            Self::Register(reason) => f.write_str(reason),
+        }
+    }
+}
+
 pub struct Hotkeys {
     manager: GlobalHotKeyManager,
     registered: Vec<HotKey>,
@@ -71,14 +88,14 @@ impl Hotkeys {
             pip_id,
             actions,
         };
-        hotkeys.apply(settings)?;
+        hotkeys.apply(settings).map_err(|e| e.to_string())?;
         Ok(hotkeys)
     }
 
     /// Reemplaza los atajos vigentes. Si el registro falla (otra app ya usa la
     /// combinación) deja registrado lo anterior intacto.
-    pub fn apply(&mut self, settings: &HotkeySettings) -> Result<(), String> {
-        settings.validate().map_err(str::to_owned)?;
+    pub fn apply(&mut self, settings: &HotkeySettings) -> Result<(), ApplyError> {
+        settings.validate().map_err(ApplyError::Invalid)?;
 
         let mods = modifiers(settings);
         let record = HotKey::new(Some(mods), code_for(settings.record_key));
@@ -100,7 +117,10 @@ impl Hotkeys {
                 if !previous.is_empty() && self.manager.register_all(&previous).is_ok() {
                     self.registered = previous;
                 }
-                return Err(format!("{}: {e}", describe(settings, label)));
+                return Err(ApplyError::Register(format!(
+                    "{}: {e}",
+                    describe(settings, label)
+                )));
             }
             self.registered.push(hk);
         }

@@ -70,7 +70,7 @@ pub enum Event {
         stats: Option<Stats>,
         reason: String,
     },
-    Failed(String),
+    Failed(Failure),
     Cameras(Vec<CameraInfo>),
     Microphones(Vec<MicInfo>),
     /// La webcam está encendida. `visible` se puede cambiar en plena grabación.
@@ -80,6 +80,16 @@ pub enum Event {
     },
     CameraOff,
     CameraFailed(String),
+}
+
+/// Por qué falló algo del grabador. Los casos propios de la app no llevan texto:
+/// la interfaz lo pone en el idioma elegido. `Other` trae el mensaje del sistema
+/// tal cual.
+#[derive(Debug, Clone)]
+pub enum Failure {
+    NoDisplay,
+    CreateDir { dir: String, err: String },
+    Other(String),
 }
 
 pub struct Recorder {
@@ -140,7 +150,7 @@ fn run(cmd_rx: Receiver<Cmd>, ev_tx: Sender<Event>, elapsed: Arc<AtomicU64>, wak
                             stats: engine.last_stats(),
                             reason,
                         },
-                        Err(e) => Event::Failed(format!("{reason} ({e})")),
+                        Err(e) => Event::Failed(Failure::Other(format!("{reason} ({e})"))),
                     };
                     let _ = ev_tx.send(event);
                     wake();
@@ -178,7 +188,7 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
             }
             Err(e) => {
                 tracing::warn!("no se pudieron listar las ventanas: {e}");
-                Event::Failed(e.to_string())
+                Event::Failed(Failure::Other(e.to_string()))
             }
         },
         Cmd::ListDisplays => match content::list_displays() {
@@ -190,7 +200,7 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                 );
                 Event::Displays(displays)
             }
-            Err(e) => Event::Failed(e.to_string()),
+            Err(e) => Event::Failed(Failure::Other(e.to_string())),
         },
         Cmd::Start {
             mut config,
@@ -200,14 +210,17 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                 match content::list_displays() {
                     Ok(displays) => match displays.first() {
                         Some(d) => config.target = CaptureTarget::Display { id: d.id },
-                        None => return Event::Failed("no se encontró ningún display".into()),
+                        None => return Event::Failed(Failure::NoDisplay),
                     },
-                    Err(e) => return Event::Failed(e.to_string()),
+                    Err(e) => return Event::Failed(Failure::Other(e.to_string())),
                 }
             }
             if let Some(dir) = config.output.parent() {
                 if let Err(e) = std::fs::create_dir_all(dir) {
-                    return Event::Failed(format!("no se pudo crear {}: {e}", dir.display()));
+                    return Event::Failed(Failure::CreateDir {
+                        dir: dir.display().to_string(),
+                        err: e.to_string(),
+                    });
                 }
             }
             webcam.wait_first_frame(Duration::from_millis(2000));
@@ -224,17 +237,17 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                 }
                 Err(e) => {
                     tracing::warn!("start falló: {e}");
-                    Event::Failed(e.to_string())
+                    Event::Failed(Failure::Other(e.to_string()))
                 }
             }
         }
         Cmd::Pause => match engine.pause() {
             Ok(()) => Event::Paused,
-            Err(e) => Event::Failed(e.to_string()),
+            Err(e) => Event::Failed(Failure::Other(e.to_string())),
         },
         Cmd::Resume => match engine.resume() {
             Ok(()) => Event::Resumed,
-            Err(e) => Event::Failed(e.to_string()),
+            Err(e) => Event::Failed(Failure::Other(e.to_string())),
         },
         Cmd::Stop => {
             tracing::info!(state = ?engine.state(), "stop solicitado");
@@ -243,7 +256,7 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                     path,
                     stats: engine.last_stats(),
                 },
-                Err(e) => Event::Failed(e.to_string()),
+                Err(e) => Event::Failed(Failure::Other(e.to_string())),
             }
         }
     }

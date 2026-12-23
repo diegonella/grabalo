@@ -84,13 +84,11 @@ impl RecordingConfig {
 
     pub fn validate(&self) -> Result<(), EngineError> {
         if !(1..=120).contains(&self.fps) {
-            return Err(EngineError::InvalidConfig("fps debe estar entre 1 y 120"));
+            return Err(EngineError::InvalidConfig("fps must be between 1 and 120"));
         }
         if let CaptureTarget::Area { rect, .. } = self.target {
             if rect.width < 1.0 || rect.height < 1.0 {
-                return Err(EngineError::InvalidConfig(
-                    "el área debe medir al menos 1x1",
-                ));
+                return Err(EngineError::InvalidConfig("the area must be at least 1x1"));
             }
         }
         Ok(())
@@ -99,11 +97,11 @@ impl RecordingConfig {
 
 #[derive(Debug, Error)]
 pub enum EngineError {
-    #[error("configuración inválida: {0}")]
+    #[error("invalid configuration: {0}")]
     InvalidConfig(&'static str),
-    #[error("falta el permiso de {0}")]
+    #[error("missing permission: {0}")]
     PermissionDenied(&'static str),
-    #[error("error de la plataforma: {0}")]
+    #[error("platform error: {0}")]
     Platform(String),
 }
 

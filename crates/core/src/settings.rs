@@ -44,6 +44,15 @@ impl Default for HotkeySettings {
     }
 }
 
+/// Por qué un conjunto de atajos no es válido. El texto lo pone la interfaz,
+/// en el idioma elegido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyError {
+    NeedModifier,
+    LettersOnly,
+    Distinct,
+}
+
 impl HotkeySettings {
     pub fn has_modifier(&self) -> bool {
         self.ctrl || self.alt || self.cmd || self.shift
@@ -51,16 +60,16 @@ impl HotkeySettings {
 
     /// Un atajo global sin modificadores secuestraría esa letra en TODAS las
     /// apps (no podrías escribir una "r"), así que se exige al menos uno.
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), HotkeyError> {
         if !self.has_modifier() {
-            return Err("Elegí al menos un modificador (Ctrl, Opt, Cmd o Shift)");
+            return Err(HotkeyError::NeedModifier);
         }
         let keys = [self.record_key, self.pause_key, self.pip_key];
         if !keys.iter().all(char::is_ascii_uppercase) {
-            return Err("Las teclas deben ser letras de la A a la Z");
+            return Err(HotkeyError::LettersOnly);
         }
         if keys[0] == keys[1] || keys[0] == keys[2] || keys[1] == keys[2] {
-            return Err("Cada acción necesita una tecla distinta");
+            return Err(HotkeyError::Distinct);
         }
         Ok(())
     }

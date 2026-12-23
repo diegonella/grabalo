@@ -5,6 +5,7 @@ use eframe::egui::{
     self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, Rounding, Sense,
     Stroke, ViewportBuilder, ViewportId,
 };
+use grabalo_core::i18n::{tr, Key as Text, Lang};
 use grabalo_core::ports::Rect as AreaRect;
 use grabalo_macos::content::DisplayInfo;
 
@@ -27,14 +28,16 @@ pub enum Outcome {
 
 pub struct Selector {
     display: DisplayInfo,
+    lang: Lang,
     drag_start: Option<Pos2>,
     rect: Option<Rect>,
 }
 
 impl Selector {
-    pub fn new(display: DisplayInfo) -> Self {
+    pub fn new(display: DisplayInfo, lang: Lang) -> Self {
         Self {
             display,
+            lang,
             drag_start: None,
             rect: None,
         }
@@ -106,7 +109,7 @@ impl Selector {
                 // La barra aparece al SOLTAR el mouse: mientras se arrastra tapa la vista.
                 if !resp.dragged() {
                     if let Some(sel) = self.rect.filter(|r| geometry::is_valid(*r)) {
-                        action = toolbar(ui, full, sel);
+                        action = toolbar(ui, full, sel, self.lang);
                     }
                 }
             });
@@ -128,7 +131,7 @@ impl Selector {
 
         let Some(sel) = self.rect else {
             p.rect_filled(full, Rounding::ZERO, dim);
-            hint(ui, full, "Arrastrá para elegir el área");
+            hint(ui, full, tr(self.lang, Text::AreaDragToChoose));
             return;
         };
 
@@ -181,9 +184,9 @@ impl Selector {
             ui,
             full,
             if valid {
-                "Tocá Grabar o presioná Enter  ·  Esc cancela"
+                tr(self.lang, Text::AreaConfirmHint)
             } else {
-                "Muy chico: arrastrá un área más grande"
+                tr(self.lang, Text::AreaTooSmall)
             },
         );
     }
@@ -210,7 +213,7 @@ fn hint(ui: &egui::Ui, full: Rect, text: &str) {
 
 /// Barra flotante junto al área: cancelar (✕) y grabar. Es la forma VISIBLE de
 /// confirmar; Enter y doble clic quedan como atajos.
-fn toolbar(ui: &egui::Ui, full: Rect, sel: Rect) -> ToolbarAction {
+fn toolbar(ui: &egui::Ui, full: Rect, sel: Rect, lang: Lang) -> ToolbarAction {
     const GAP: f32 = 12.0;
     let size = vec2(206.0, 48.0);
 
@@ -255,7 +258,7 @@ fn toolbar(ui: &egui::Ui, full: Rect, sel: Rect) -> ToolbarAction {
         theme::ACCENT
     };
     p.rect_filled(record_rect, Rounding::same(10.0), record_fill);
-    widgets::record_label(p, record_rect, "Grabar", 14.0);
+    widgets::record_label(p, record_rect, tr(lang, Text::Record), 14.0);
 
     if cancel.hovered() || record.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

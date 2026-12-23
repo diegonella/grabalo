@@ -10,6 +10,8 @@ use eframe::egui::{
     ViewportBuilder, ViewportCommand, ViewportId,
 };
 
+use grabalo_core::i18n::{tr, Key, Lang};
+
 use crate::geometry;
 use crate::theme;
 use crate::widgets::{self, Icon};
@@ -47,6 +49,7 @@ pub fn show(
     elapsed: &str,
     paused: bool,
     hint: &str,
+    lang: Lang,
 ) -> (Option<(i32, i32)>, Option<BarAction>) {
     let builder = ViewportBuilder::default()
         .with_title("grabalo · controles")
@@ -98,7 +101,7 @@ pub fn show(
                             );
                             ui.add_space(ui.available_width() - (BUTTON * 2.0 + 8.0));
                             let icon = if paused { Icon::Play } else { Icon::Pause };
-                            let tip = if paused { "Reanudar" } else { "Pausar" };
+                            let tip = tr(lang, if paused { Key::Resume } else { Key::Pause });
                             if widgets::round_button(ui, icon, BUTTON, false)
                                 .on_hover_text(tip)
                                 .clicked()
@@ -106,7 +109,7 @@ pub fn show(
                                 action = Some(BarAction::TogglePause);
                             }
                             if widgets::round_button(ui, Icon::Stop, BUTTON, true)
-                                .on_hover_text("Detener")
+                                .on_hover_text(tr(lang, Key::Stop))
                                 .clicked()
                             {
                                 action = Some(BarAction::Stop);

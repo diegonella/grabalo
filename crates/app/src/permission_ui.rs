@@ -4,6 +4,7 @@
 //! ScreenCaptureKit, una lista de ventanas vacía o una grabación que se corta
 //! sola: el usuario no tiene cómo saber qué hacer.
 
+use grabalo_core::i18n::{tr, Key, Lang};
 use grabalo_macos::permissions::{self, MediaAccess};
 
 /// Un permiso que falta.
@@ -15,18 +16,15 @@ pub enum Problem {
 }
 
 impl Problem {
-    pub fn message(self) -> &'static str {
-        match self {
-            Problem::Screen => {
-                "Falta el permiso de Grabación de pantalla. Activá Grabalo en Ajustes del Sistema y reabrí la app."
-            }
-            Problem::Microphone => {
-                "El micrófono está bloqueado: activalo en Ajustes del Sistema o apagá el micrófono."
-            }
-            Problem::Camera => {
-                "La cámara está bloqueada: activala en Ajustes del Sistema o apagá la webcam."
-            }
-        }
+    pub fn message(self, lang: Lang) -> &'static str {
+        tr(
+            lang,
+            match self {
+                Problem::Screen => Key::PermScreen,
+                Problem::Microphone => Key::PermMicrophone,
+                Problem::Camera => Key::PermCamera,
+            },
+        )
     }
 
     fn settings_url(self) -> &'static str {

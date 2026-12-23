@@ -30,7 +30,7 @@ pub enum Command {
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
-#[error("transición inválida: {command:?} estando en {state:?}")]
+#[error("invalid transition: {command:?} while {state:?}")]
 pub struct TransitionError {
     pub state: State,
     pub command: Command,

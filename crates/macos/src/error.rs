@@ -4,19 +4,19 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("falta el permiso de {0}")]
+    #[error("missing permission: {0}")]
     Permission(&'static str),
     #[error("ScreenCaptureKit: {0}")]
     Sck(String),
     #[error("AVFoundation: {0}")]
     Av(String),
-    #[error("no existe el display {0}")]
+    #[error("display {0} does not exist")]
     NoDisplay(u32),
-    #[error("la ventana {0} ya no existe (¿se cerró?)")]
+    #[error("window {0} no longer exists (was it closed?)")]
     NoWindow(u32),
-    #[error("macOS no respondió a tiempo ({0})")]
+    #[error("macOS did not respond in time ({0})")]
     Timeout(&'static str),
-    #[error("configuración inválida: {0}")]
+    #[error("invalid configuration: {0}")]
     Config(&'static str),
 }
 

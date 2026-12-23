@@ -43,9 +43,9 @@ pub fn render(settings: &Settings) -> Result<String, String> {
     toml::to_string_pretty(settings).map_err(|e| e.to_string())
 }
 
-/// Carga las preferencias. El `Option<String>` es un aviso para mostrar al
+/// Carga las preferencias. El `Option<LoadWarning>` es un aviso para mostrar al
 /// usuario cuando hubo que descartar un archivo ilegible.
-pub fn load() -> (Settings, Option<String>) {
+pub fn load() -> (Settings, Option<LoadWarning>) {
     let Some(path) = settings_path() else {
         return (Settings::default(), None);
     };
@@ -55,7 +55,18 @@ pub fn load() -> (Settings, Option<String>) {
     load_from(&path)
 }
 
-fn load_from(path: &Path) -> (Settings, Option<String>) {
+/// Qué pasó al leer los ajustes guardados. El texto lo pone la interfaz.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadWarning {
+    /// El archivo no se pudo interpretar; se dejó una copia en `backup`.
+    Unreadable {
+        err: String,
+        backup: String,
+    },
+    CannotOpen(String),
+}
+
+fn load_from(path: &Path) -> (Settings, Option<LoadWarning>) {
     match fs::read_to_string(path) {
         Ok(text) => match parse(&text) {
             Ok(settings) => (settings, None),
@@ -65,10 +76,10 @@ fn load_from(path: &Path) -> (Settings, Option<String>) {
                 let _ = fs::copy(path, &backup);
                 (
                     Settings::default(),
-                    Some(format!(
-                        "No pude leer los ajustes ({e}). Usé los valores por defecto; el archivo original quedó en {}",
-                        backup.display()
-                    )),
+                    Some(LoadWarning::Unreadable {
+                        err: e.to_string(),
+                        backup: backup.display().to_string(),
+                    }),
                 )
             }
         },
@@ -76,7 +87,7 @@ fn load_from(path: &Path) -> (Settings, Option<String>) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Settings::default(), None),
         Err(e) => (
             Settings::default(),
-            Some(format!("No pude abrir los ajustes: {e}")),
+            Some(LoadWarning::CannotOpen(e.to_string())),
         ),
     }
 }
@@ -222,6 +233,21 @@ mod tests {
         assert!(parse("fps = 60").unwrap().hide_window_while_recording);
         let off = parse("hide_window_while_recording = false").unwrap();
         assert!(!off.hide_window_while_recording);
+    }
+
+    #[test]
+    fn the_language_choice_survives_a_save_and_old_files_follow_the_system() {
+        use grabalo_core::i18n::LanguagePref;
+        // Un archivo anterior al selector de idioma: sigue al sistema.
+        assert_eq!(parse("fps = 60").unwrap().language, LanguagePref::Auto);
+        for pref in LanguagePref::ALL {
+            let settings = Settings {
+                language: pref,
+                ..Settings::default()
+            };
+            let back = parse(&render(&settings).unwrap()).unwrap();
+            assert_eq!(back.language, pref);
+        }
     }
 
     #[test]
