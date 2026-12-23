@@ -14,6 +14,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/diegonella/grabalo/releases/latest"><b>Download for macOS</b></a>
+  &nbsp;·&nbsp;
   <a href="#install">Install</a>
   &nbsp;·&nbsp;
   <a href="docs/BENCHMARKS.md">How we measured</a>
@@ -68,9 +70,25 @@ Grabalo vs **Movavi Screen Recorder** 24.8.3, recording the full screen with sys
 
 ## Install
 
-There are no prebuilt binaries yet, so you build the app yourself. It takes a few minutes and you do not need to know Rust.
+**You need:** a Mac with **macOS 15 or newer** and **Apple Silicon**. It has been tested only on **macOS 26.5**.
 
-**You need:** a Mac with **macOS 15 or newer** (the microphone goes through ScreenCaptureKit). It has been tested only on **macOS 26.5 with Apple Silicon**.
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask diegonella/tap/grabalo
+```
+
+Or by hand:
+
+1. Download `Grabalo-…-macos-arm64.zip` from [Releases](https://github.com/diegonella/grabalo/releases/latest).
+2. Unzip it and move **Grabalo** to Applications.
+3. Open it. The app is signed and notarized by Apple, so macOS opens it without warnings.
+
+Grabalo is a **menu bar app**: it has no Dock icon. Look for the small dot in the menu bar; its menu has *Show Grabalo*, *Record*, *Pause* and *Stop*. The default hotkey to start and stop is `Ctrl+Opt+R`.
+
+### Build from source
+
+You do not need this to use Grabalo. It is for developers, and it takes a few minutes. You do not need to know Rust.
 
 1. **Install Apple's command line tools** (compiler and linker). A window will ask you to confirm:
 
@@ -101,8 +119,6 @@ There are no prebuilt binaries yet, so you build the app yourself. It takes a fe
    open target/grabalo.app
    ```
 
-Grabalo is a **menu bar app**: it has no Dock icon. Look for the small dot in the menu bar; its menu has *Show Grabalo*, *Record*, *Pause* and *Stop*. The default hotkey to start and stop is `Ctrl+Opt+R`.
-
 Prefer to skip the `.app`? `cargo run --release -p grabalo` also works, but macOS then grants the permissions to your terminal instead of to Grabalo.
 
 ### Permissions
@@ -112,13 +128,15 @@ Prefer to skip the `.app`? `cargo run --release -p grabalo` also works, but macO
 
 ### Signing and permissions that come back
 
+This section only applies if you build from source: the release you download is already signed and notarized by Apple.
+
 `scripts/bundle.sh` signs the app with a certificate called `grabalo-dev`. If it does not exist on your Mac it signs *ad-hoc* and prints a warning. That works, but macOS treats every rebuild as a different app and **asks for the Screen Recording permission again each time**. If you only build once, ignore this. If you rebuild often, create the certificate once: *Keychain Access → Certificate Assistant → Create a Certificate…*, name it `grabalo-dev`, type **Code Signing**, and the script will use it from then on.
 
 ### Where things live, and uninstalling
 
 - Recordings go to `~/Movies/grabalo` unless you pick another folder in Settings.
 - Settings are in `~/Library/Application Support/dev.grabalo.grabalo/`.
-- To uninstall, delete `grabalo.app` and that settings folder. Your recordings are not touched.
+- To uninstall, run `brew uninstall --cask grabalo` (or delete `Grabalo.app`) and delete that settings folder. Your recordings are not touched.
 
 ### If recording does nothing
 

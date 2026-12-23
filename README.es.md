@@ -14,6 +14,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/diegonella/grabalo/releases/latest"><b>Descargar para macOS</b></a>
+  &nbsp;·&nbsp;
   <a href="#instalación">Instalación</a>
   &nbsp;·&nbsp;
   <a href="docs/BENCHMARKS.es.md">Cómo medimos</a>
@@ -68,9 +70,25 @@ Grabalo contra **Movavi Screen Recorder** 24.8.3, grabando la pantalla completa 
 
 ## Instalación
 
-Todavía no hay binarios publicados, así que la app se compila en tu Mac. Lleva unos minutos y no hace falta saber Rust.
+**Necesitás:** una Mac con **macOS 15 o superior** y **Apple Silicon**. Se probó únicamente en **macOS 26.5**.
 
-**Necesitás:** una Mac con **macOS 15 o superior** (el micrófono usa ScreenCaptureKit). Se probó únicamente en **macOS 26.5 con Apple Silicon**.
+Con [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask diegonella/tap/grabalo
+```
+
+O a mano:
+
+1. Descargá `Grabalo-…-macos-arm64.zip` desde [Releases](https://github.com/diegonella/grabalo/releases/latest).
+2. Descomprimilo y movés **Grabalo** a Aplicaciones.
+3. Abrilo. La app está firmada y notarizada por Apple, así que macOS la abre sin advertencias.
+
+Grabalo es una **app de la barra de menú**: no tiene ícono en el Dock. Buscá el puntito en la barra de menú; su menú tiene *Mostrar Grabalo*, *Grabar pantalla*, *Pausar* y *Detener*. El atajo por defecto para empezar y terminar es `Ctrl+Opt+R`.
+
+### Compilar desde el código
+
+No hace falta para usar Grabalo. Es para desarrolladores y lleva unos minutos. No necesitás saber Rust.
 
 1. **Instalá las herramientas de línea de comandos de Apple** (compilador y linker). Una ventana te va a pedir confirmación:
 
@@ -101,8 +119,6 @@ Todavía no hay binarios publicados, así que la app se compila en tu Mac. Lleva
    open target/grabalo.app
    ```
 
-Grabalo es una **app de la barra de menú**: no tiene ícono en el Dock. Buscá el puntito en la barra de menú; su menú tiene *Mostrar Grabalo*, *Grabar pantalla*, *Pausar* y *Detener*. El atajo por defecto para empezar y terminar es `Ctrl+Opt+R`.
-
 ¿Preferís no armar el `.app`? También sirve `cargo run --release -p grabalo`, pero macOS les da los permisos a tu terminal y no a Grabalo.
 
 ### Permisos
@@ -112,13 +128,15 @@ Grabalo es una **app de la barra de menú**: no tiene ícono en el Dock. Buscá 
 
 ### Firma y permisos que vuelven a pedirse
 
+Esta sección solo aplica si compilás desde el código: la versión que descargás ya está firmada y notarizada por Apple.
+
 `scripts/bundle.sh` firma la app con un certificado llamado `grabalo-dev`. Si no existe en tu Mac, firma *ad-hoc* y muestra un aviso. Funciona, pero macOS considera que cada recompilación es otra app y **te pide el permiso de Grabación de pantalla de nuevo cada vez**. Si compilás una sola vez, ignorá esto. Si recompilás seguido, creá el certificado una vez: *Acceso a Llaveros → Asistente de Certificados → Crear un certificado…*, con el nombre `grabalo-dev` y el tipo **Firma de código**; el script lo usa solo a partir de ahí.
 
 ### Dónde queda cada cosa y cómo desinstalar
 
 - Las grabaciones van a `~/Movies/grabalo`, salvo que elijas otra carpeta en Ajustes.
 - Los ajustes están en `~/Library/Application Support/dev.grabalo.grabalo/`.
-- Para desinstalar, borrá `grabalo.app` y esa carpeta de ajustes. Tus grabaciones no se tocan.
+- Para desinstalar, corré `brew uninstall --cask grabalo` (o borrá `Grabalo.app`) y borrá esa carpeta de ajustes. Tus grabaciones no se tocan.
 
 ### Si grabar no hace nada
 
