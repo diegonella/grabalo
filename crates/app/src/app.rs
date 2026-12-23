@@ -27,6 +27,19 @@ use crate::widgets::{self, Icon};
 pub const WINDOW_WIDTH: f32 = 320.0;
 /// Márgenes verticales del panel (arriba + abajo): se suman al contenido medido.
 const PANEL_V_MARGIN: f32 = 28.0;
+/// Cuántas veces insistimos con un mismo alto si el sistema no lo respeta.
+const MAX_FIT_ATTEMPTS: u8 = 3;
+
+/// ¿Hay que pedirle al sistema un nuevo alto de ventana?
+///
+/// Se compara contra el alto REAL de la ventana cuando se conoce, no contra lo
+/// último que pedimos: si el sistema ignoró o cambió el tamaño, lo pedido y lo
+/// real divergen y un cache de "ya lo apliqué" dejaría la ventana mal para
+/// siempre. `attempts` evita insistir sin fin si el sistema lo limita.
+fn should_resize(actual: Option<f32>, target: f32, attempts: u8) -> bool {
+    let off = actual.is_none_or(|a| (a - target).abs() > 1.5);
+    off && attempts < MAX_FIT_ATTEMPTS
+}
 /// Aun sin retraso esperamos un instante: da tiempo a que el selector o el
 /// panel dejen de estar en pantalla antes del primer frame capturado.
 const SETTLE: Duration = Duration::from_millis(350);
@@ -90,6 +103,7 @@ pub struct GrabaloApp {
     last_file: Option<PathBuf>,
     /// Alto que pide el contenido (medido en el último frame).
     measured_height: f32,
+    fit_attempts: u8,
     applied_height: f32,
 }
 
@@ -156,6 +170,7 @@ impl GrabaloApp {
             message,
             last_file: None,
             measured_height: 236.0,
+            fit_attempts: 0,
             applied_height: 236.0,
         }
     }
@@ -480,6 +495,11 @@ impl GrabaloApp {
     fn fit_window(&mut self, ctx: &egui::Context) {
         let target = self.measured_height.max(120.0);
         if (target - self.applied_height).abs() > 1.5 {
+            self.fit_attempts = 0; // contenido nuevo: empezamos de cero
+        }
+        let actual = ctx.input(|i| i.viewport().inner_rect.map(|r| r.height()));
+        if should_resize(actual, target, self.fit_attempts) {
+            self.fit_attempts += 1;
             self.applied_height = target;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(WINDOW_WIDTH, target)));
             ctx.request_repaint();
@@ -789,8 +809,13 @@ impl GrabaloApp {
                 self.recorder.send(Cmd::ListMicrophones);
                 self.mics_polled = Instant::now();
             }
+            // El resto del panel cambia en este mismo frame y la ventana tiene
+            // que seguirlo: pedimos otro repintado en vez de esperar un evento.
+            ui.ctx().request_repaint();
         }
         // Con el audio apagado no hay nada que elegir: se ocultan las fuentes.
+        // Se relee acá, DESPUÉS del clic, para que este frame ya dibuje lo nuevo.
+        let audio_on = self.settings.system_audio || self.settings.microphone;
         if audio_on {
             let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
             ui.horizontal(|ui| {
@@ -843,6 +868,7 @@ impl GrabaloApp {
             self.settings.webcam.enabled = !self.settings.webcam.enabled;
             self.persist();
             self.sync_webcam();
+            ui.ctx().request_repaint();
         }
 
         self.delay_row(ui);
@@ -1108,6 +1134,29 @@ fn default_output_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_that_shrank_content_is_resized_even_if_we_already_asked_before() {
+        // Pedimos 300 antes; el sistema la dejó en 474. Hay que corregir.
+        assert!(should_resize(Some(474.0), 300.0, 0));
+    }
+
+    #[test]
+    fn a_window_already_at_the_target_is_left_alone() {
+        assert!(!should_resize(Some(300.0), 300.0, 0));
+        assert!(!should_resize(Some(300.9), 300.0, 0)); // dentro de la tolerancia
+    }
+
+    #[test]
+    fn an_unknown_window_height_still_triggers_a_resize() {
+        assert!(should_resize(None, 300.0, 0));
+    }
+
+    #[test]
+    fn we_stop_insisting_when_the_system_keeps_refusing() {
+        assert!(should_resize(Some(474.0), 300.0, MAX_FIT_ATTEMPTS - 1));
+        assert!(!should_resize(Some(474.0), 300.0, MAX_FIT_ATTEMPTS));
+    }
 
     fn stats(audio: u64, mic: u64, dropped: u64) -> Stats {
         Stats {
