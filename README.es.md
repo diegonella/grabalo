@@ -21,6 +21,10 @@
   <a href="docs/qa.md">Checklist de QA</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.es.png" width="320" alt="Ventana de Grabalo: modo de captura, audio, webcam, demora y el botón Grabar">
+</p>
+
 > [!NOTE]
 > Grabalo está en desarrollo temprano. Lo que figura en **Funciones** existe hoy; lo de la **Hoja de ruta** todavía no. El aviso de corte automático y los atajos configurables tienen tests de lógica pero poca prueba manual: si algo falla, abrí un issue.
 

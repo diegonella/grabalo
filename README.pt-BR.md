@@ -21,6 +21,10 @@
   <a href="docs/qa.md">Checklist de QA (em espanhol)</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.pt-BR.png" width="320" alt="Janela do Grabalo: modo de captura, áudio, webcam, atraso e o botão Gravar">
+</p>
+
 > [!NOTE]
 > O Grabalo está em desenvolvimento inicial. O que está em **Funções** existe hoje; o que está no **Roteiro** ainda não. O aviso de interrupção automática e os atalhos configuráveis têm testes de lógica, mas pouco teste manual: se algo falhar, abra uma issue.
 

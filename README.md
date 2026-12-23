@@ -21,6 +21,10 @@
   <a href="docs/qa.md">QA checklist (in Spanish)</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" width="320" alt="Grabalo window: capture mode, audio, webcam, delay and the Record button">
+</p>
+
 > [!NOTE]
 > Grabalo is in early development. What is under **Features** exists today; what is under the **Roadmap** does not yet. The automatic stop notice and the configurable hotkeys have logic tests but little manual testing: if something fails, please open an issue.
 
