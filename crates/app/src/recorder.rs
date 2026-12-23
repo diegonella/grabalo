@@ -210,6 +210,7 @@ fn handle(engine: &mut MacEngine, webcam: &mut WebcamState, cmd: Cmd) -> Event {
                     return Event::Failed(format!("no se pudo crear {}: {e}", dir.display()));
                 }
             }
+            webcam.wait_first_frame(Duration::from_millis(2000));
             tracing::info!(
                 target = ?config.target,
                 system_audio = config.capture_system_audio,
@@ -267,6 +268,22 @@ impl Default for WebcamState {
 }
 
 impl WebcamState {
+    /// Espera el primer frame de la cámara (hasta `max`). La cámara tarda ~1 s en
+    /// entregar el primero; sin esperar, el PiP faltaría al comienzo del video.
+    fn wait_first_frame(&self, max: Duration) {
+        let Some(camera) = &self.camera else { return };
+        let shared = camera.shared();
+        let start = std::time::Instant::now();
+        while shared.frames() == 0 && start.elapsed() < max {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        tracing::info!(
+            waited_ms = start.elapsed().as_millis() as u64,
+            got_frame = shared.frames() > 0,
+            "espera del primer frame de la cámara"
+        );
+    }
+
     fn apply(&mut self, engine: &mut MacEngine, config: Option<WebcamConfig>) -> Event {
         let Some(config) = config else {
             self.camera = None; // soltar la sesión apaga la cámara
@@ -277,6 +294,10 @@ impl WebcamState {
         // Solo se reinicia la cámara si hace falta: cambiar forma o esquina no la apaga.
         if self.camera.is_none() || self.device_id != config.device_id {
             self.camera = None;
+            // Sesión nueva: el PiP arranca visible aunque la anterior se haya
+            // terminado con la webcam oculta desde el atajo.
+            self.visible
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             match Camera::start(config.device_id.as_deref()) {
                 Ok(camera) => {
                     self.camera = Some(camera);

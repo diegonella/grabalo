@@ -8,6 +8,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
+    ShowWindow,
     Record,
     TogglePause,
     Stop,
@@ -29,6 +30,7 @@ pub struct Tray {
 impl Tray {
     /// `wake` despierta el loop de egui cuando el usuario toca el menú.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+        let show = MenuItem::new("Mostrar Grabalo", true, None);
         let record = MenuItem::new("Grabar pantalla", true, None);
         let pause = MenuItem::new("Pausar", false, None);
         let stop = MenuItem::new("Detener", false, None);
@@ -37,6 +39,8 @@ impl Tray {
 
         let menu = Menu::new();
         menu.append_items(&[
+            &show,
+            &PredefinedMenuItem::separator(),
             &record,
             &pause,
             &stop,
@@ -48,6 +52,7 @@ impl Tray {
         .map_err(|e| e.to_string())?;
 
         let ids = [
+            (show.id().clone(), TrayAction::ShowWindow),
             (record.id().clone(), TrayAction::Record),
             (pause.id().clone(), TrayAction::TogglePause),
             (stop.id().clone(), TrayAction::Stop),

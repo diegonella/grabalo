@@ -366,7 +366,7 @@ impl WebcamUi {
         }
 
         ui.label(
-            RichText::new("La cámara queda encendida mientras esta opción esté activada.")
+            RichText::new("La cámara solo se enciende mientras grabás.")
                 .size(10.5)
                 .color(theme::MUTED),
         );

@@ -114,6 +114,7 @@ pub struct GrabaloApp {
     measured_height: f32,
     fit_attempts: u8,
     perms: Snapshot,
+    camera_requested: bool,
     window_hidden: bool,
     bar_live: Option<(i32, i32)>,
     bar_origin: Option<egui::Pos2>,
@@ -144,9 +145,6 @@ impl GrabaloApp {
         recorder.send(Cmd::ListDisplays);
         recorder.send(Cmd::ListCameras);
         recorder.send(Cmd::ListMicrophones);
-        if settings.webcam.enabled {
-            recorder.send(Cmd::SetWebcam(Some(webcam_config(&settings.webcam))));
-        }
 
         // Si el tray o los atajos fallan, la app sigue siendo usable desde la ventana.
         let mut problems: Vec<String> = Vec::new();
@@ -195,6 +193,7 @@ impl GrabaloApp {
             measured_height: 236.0,
             fit_attempts: 0,
             perms: Snapshot::read(),
+            camera_requested: false,
             window_hidden: false,
             bar_live: None,
             bar_origin: None,
@@ -241,13 +240,17 @@ impl GrabaloApp {
         }
     }
 
-    /// Le dice al hilo del grabador cómo debe estar la webcam según los ajustes.
-    fn sync_webcam(&self) {
-        let config = self
-            .settings
-            .webcam
-            .enabled
-            .then(|| webcam_config(&self.settings.webcam));
+    /// Enciende o apaga la cámara según haga falta. La cámara solo vive mientras
+    /// se graba (desde que se aprieta Grabar hasta que termina): fuera de eso no
+    /// hay motivo para tenerla prendida, y el punto verde del sistema asusta.
+    fn reconcile_camera(&mut self) {
+        let needed = camera_needed(self.settings.webcam.enabled, self.status);
+        if needed == self.camera_requested {
+            return;
+        }
+        self.camera_requested = needed;
+        let config = needed.then(|| webcam_config(&self.settings.webcam));
+        tracing::info!(needed, "cámara");
         self.recorder.send(Cmd::SetWebcam(config));
     }
 
@@ -476,6 +479,12 @@ impl GrabaloApp {
         let pending: Vec<_> = tray.actions.try_iter().collect();
         for action in pending {
             match action {
+                TrayAction::ShowWindow => {
+                    // Con la app sin ícono en el Dock, esta es la forma de traer la
+                    // ventana al frente cuando otras la tapan.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
                 TrayAction::Record => self.begin_start(),
                 TrayAction::TogglePause => self.toggle_pause(),
                 TrayAction::Stop => self.stop(),
@@ -500,6 +509,9 @@ impl GrabaloApp {
                 HotkeyAction::Pip => match self.webcam.toggle_visible() {
                     Some(true) => self.message = "Webcam visible en el video".into(),
                     Some(false) => self.message = "Webcam oculta en el video".into(),
+                    None if self.settings.webcam.enabled => {
+                        self.message = "La webcam se enciende al empezar a grabar".into();
+                    }
                     None => self.message = "La webcam está apagada: activala en el panel".into(),
                 },
             }
@@ -896,7 +908,6 @@ impl GrabaloApp {
         section(ui, "Webcam");
         if self.webcam.settings_ui(ui, &mut self.settings.webcam) {
             changed = true;
-            self.sync_webcam();
         }
 
         section(ui, "Carpeta de destino");
@@ -971,7 +982,6 @@ impl GrabaloApp {
                 ..defaults
             };
             self.apply_hotkeys(hk);
-            self.sync_webcam();
             changed = true;
         }
         if !self.settings_note.is_empty() {
@@ -1050,11 +1060,7 @@ impl GrabaloApp {
         // Mismo interruptor que en Ajustes, pero a mano: es algo que se enciende
         // y apaga seguido, y la cámara prendida deja el punto verde del sistema.
         let full = ui.available_width();
-        let cam_label = if self.settings.webcam.enabled {
-            "Webcam (encendida)"
-        } else {
-            "Webcam"
-        };
+        let cam_label = "Webcam";
         if widgets::toggle(
             ui,
             Icon::Camera,
@@ -1066,8 +1072,14 @@ impl GrabaloApp {
         {
             self.settings.webcam.enabled = !self.settings.webcam.enabled;
             self.persist();
-            self.sync_webcam();
             ui.ctx().request_repaint();
+        }
+        if self.settings.webcam.enabled && !self.webcam.is_active() {
+            ui.label(
+                RichText::new("La cámara se enciende solo al grabar.")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
         }
 
         self.delay_row(ui);
@@ -1134,6 +1146,11 @@ impl GrabaloApp {
                     .color(theme::MUTED),
             );
             ui.add_space(10.0);
+            if self.webcam.is_active() {
+                // Para ver cómo salís antes de que empiece.
+                self.webcam.preview(ui, 96.0, self.settings.webcam.shape);
+                ui.add_space(10.0);
+            }
             if widgets::round_button(ui, Icon::Close, 40.0, false)
                 .on_hover_text("Cancelar")
                 .clicked()
@@ -1194,6 +1211,7 @@ impl eframe::App for GrabaloApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
+        self.reconcile_camera();
         self.drain_tray(ctx);
         self.drain_hotkeys();
         self.tick_countdown(ctx);
@@ -1282,6 +1300,17 @@ impl eframe::App for GrabaloApp {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
+}
+
+/// ¿Debe estar la cámara encendida? Solo si el usuario quiere webcam en sus
+/// grabaciones Y estamos en el tramo de grabar (cuenta regresiva incluida, para
+/// que llegue el primer frame antes de empezar).
+fn camera_needed(webcam_enabled: bool, status: Status) -> bool {
+    webcam_enabled
+        && matches!(
+            status,
+            Status::Countdown | Status::Starting | Status::Recording | Status::Paused
+        )
 }
 
 /// Nombre del archivo para mostrarlo al usuario.
@@ -1375,6 +1404,33 @@ fn default_output_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_camera_is_only_on_while_recording() {
+        for status in [
+            Status::Countdown,
+            Status::Starting,
+            Status::Recording,
+            Status::Paused,
+        ] {
+            assert!(camera_needed(true, status), "{status:?}");
+        }
+        for status in [Status::Idle, Status::Stopping] {
+            assert!(!camera_needed(true, status), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn without_the_webcam_option_the_camera_never_turns_on() {
+        for status in [
+            Status::Idle,
+            Status::Countdown,
+            Status::Recording,
+            Status::Paused,
+        ] {
+            assert!(!camera_needed(false, status), "{status:?}");
+        }
+    }
 
     #[test]
     fn the_file_label_is_just_the_file_name() {
