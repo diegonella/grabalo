@@ -64,20 +64,65 @@ Grabalo vs **Movavi Screen Recorder** 24.8.3, recording the full screen with sys
 
 ## Install
 
-There are no prebuilt binaries yet. Build from source.
+There are no prebuilt binaries yet, so you build the app yourself. It takes a few minutes and you do not need to know Rust.
 
-Requirements: **macOS** and [Rust](https://rustup.rs) 1.90 or newer. Designed for macOS 15+ (the microphone goes through ScreenCaptureKit); tested only on **macOS 26.5 with Apple Silicon**.
+**You need:** a Mac with **macOS 15 or newer** (the microphone goes through ScreenCaptureKit). It has been tested only on **macOS 26.5 with Apple Silicon**.
 
-```sh
-git clone https://github.com/diegonella/grabalo && cd grabalo
-cargo run --release -p grabalo
-```
+1. **Install Apple's command line tools** (compiler and linker). A window will ask you to confirm:
 
-To build a `Grabalo.app` with its icon: `scripts/bundle.sh`.
+   ```sh
+   xcode-select --install
+   ```
+
+2. **Install Rust** (1.90 or newer), then **close and reopen the terminal**:
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+3. **Download and build the app.** The first build compiles every dependency and can take several minutes:
+
+   ```sh
+   git clone https://github.com/diegonella/grabalo
+   cd grabalo
+   scripts/bundle.sh
+   ```
+
+   It ends by printing the path of the finished app, `target/grabalo.app`. You may see a warning about signing; it is explained [below](#signing-and-permissions-that-come-back).
+
+4. **Open it** (optionally copy it to Applications first):
+
+   ```sh
+   cp -R target/grabalo.app /Applications/    # optional
+   open target/grabalo.app
+   ```
+
+Grabalo is a **menu bar app**: it has no Dock icon. Look for the small dot in the menu bar; its menu has *Show Grabalo*, *Record*, *Pause* and *Stop*. The default hotkey to start and stop is `Ctrl+Opt+R`.
+
+Prefer to skip the `.app`? `cargo run --release -p grabalo` also works, but macOS then grants the permissions to your terminal instead of to Grabalo.
 
 ### Permissions
 
-The first time, macOS will ask for **Screen Recording** and, if you turn the microphone on, **Microphone**. If recording fails with a permissions error, check *System Settings → Privacy & Security*. The permission is granted to the app you launched Grabalo from (for example, your terminal).
+- **Screen Recording** is required. If it is missing, the app says so and shows a button that opens *System Settings → Privacy & Security → Screen Recording*. Turn **Grabalo** on there and **reopen the app**: macOS only applies this permission to apps that start afterwards.
+- **Microphone** and **Camera** are asked for the first time you use them. If you deny one, Grabalo tells you and keeps working without it.
+
+### Signing and permissions that come back
+
+`scripts/bundle.sh` signs the app with a certificate called `grabalo-dev`. If it does not exist on your Mac it signs *ad-hoc* and prints a warning. That works, but macOS treats every rebuild as a different app and **asks for the Screen Recording permission again each time**. If you only build once, ignore this. If you rebuild often, create the certificate once: *Keychain Access → Certificate Assistant → Create a Certificate…*, name it `grabalo-dev`, type **Code Signing**, and the script will use it from then on.
+
+### Where things live, and uninstalling
+
+- Recordings go to `~/Movies/grabalo` unless you pick another folder in Settings.
+- Settings are in `~/Library/Application Support/dev.grabalo.grabalo/`.
+- To uninstall, delete `grabalo.app` and that settings folder. Your recordings are not touched.
+
+### If recording does nothing
+
+First check that **Grabalo** is turned on in *System Settings → Privacy & Security → Screen Recording*, then reopen the app. If it is on and still does nothing, reset the permission and grant it again:
+
+```sh
+tccutil reset ScreenCapture dev.grabalo.app
+```
 
 There is also a command-line tool to diagnose permissions and record without a UI:
 

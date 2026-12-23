@@ -64,20 +64,65 @@ Grabalo contra **Movavi Screen Recorder** 24.8.3, grabando la pantalla completa 
 
 ## Instalación
 
-Todavía no hay binarios publicados. Compilá desde el código fuente.
+Todavía no hay binarios publicados, así que la app se compila en tu Mac. Lleva unos minutos y no hace falta saber Rust.
 
-Requisitos: **macOS** y [Rust](https://rustup.rs) 1.90 o superior. Pensada para macOS 15+ (el micrófono usa ScreenCaptureKit); probada únicamente en **macOS 26.5 con Apple Silicon**.
+**Necesitás:** una Mac con **macOS 15 o superior** (el micrófono usa ScreenCaptureKit). Se probó únicamente en **macOS 26.5 con Apple Silicon**.
 
-```sh
-git clone https://github.com/diegonella/grabalo && cd grabalo
-cargo run --release -p grabalo
-```
+1. **Instalá las herramientas de línea de comandos de Apple** (compilador y linker). Una ventana te va a pedir confirmación:
 
-Para generar un `Grabalo.app` con ícono: `scripts/bundle.sh`.
+   ```sh
+   xcode-select --install
+   ```
+
+2. **Instalá Rust** (1.90 o superior) y después **cerrá y volvé a abrir la terminal**:
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+3. **Descargá y compilá la app.** La primera compilación construye todas las dependencias y puede tardar varios minutos:
+
+   ```sh
+   git clone https://github.com/diegonella/grabalo
+   cd grabalo
+   scripts/bundle.sh
+   ```
+
+   Termina mostrando la ruta de la app lista, `target/grabalo.app`. Puede aparecer un aviso sobre la firma; se explica [más abajo](#firma-y-permisos-que-vuelven-a-pedirse).
+
+4. **Abrila** (si querés, copiala antes a Aplicaciones):
+
+   ```sh
+   cp -R target/grabalo.app /Applications/    # opcional
+   open target/grabalo.app
+   ```
+
+Grabalo es una **app de la barra de menú**: no tiene ícono en el Dock. Buscá el puntito en la barra de menú; su menú tiene *Mostrar Grabalo*, *Grabar pantalla*, *Pausar* y *Detener*. El atajo por defecto para empezar y terminar es `Ctrl+Opt+R`.
+
+¿Preferís no armar el `.app`? También sirve `cargo run --release -p grabalo`, pero macOS les da los permisos a tu terminal y no a Grabalo.
 
 ### Permisos
 
-La primera vez macOS te va a pedir **Grabación de pantalla** y, si activás el micrófono, **Micrófono**. Si la grabación falla con un error de permisos, revisá *Ajustes del Sistema → Privacidad y seguridad*. El permiso se asigna a la app desde la que ejecutaste Grabalo (por ejemplo, tu terminal).
+- **Grabación de pantalla** es obligatorio. Si falta, la app lo avisa y muestra un botón que abre *Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla*. Activá **Grabalo** ahí y **volvé a abrir la app**: macOS aplica este permiso solo a las apps que arrancan después.
+- **Micrófono** y **Cámara** se piden la primera vez que los usás. Si negás alguno, Grabalo te avisa y sigue funcionando sin eso.
+
+### Firma y permisos que vuelven a pedirse
+
+`scripts/bundle.sh` firma la app con un certificado llamado `grabalo-dev`. Si no existe en tu Mac, firma *ad-hoc* y muestra un aviso. Funciona, pero macOS considera que cada recompilación es otra app y **te pide el permiso de Grabación de pantalla de nuevo cada vez**. Si compilás una sola vez, ignorá esto. Si recompilás seguido, creá el certificado una vez: *Acceso a Llaveros → Asistente de Certificados → Crear un certificado…*, con el nombre `grabalo-dev` y el tipo **Firma de código**; el script lo usa solo a partir de ahí.
+
+### Dónde queda cada cosa y cómo desinstalar
+
+- Las grabaciones van a `~/Movies/grabalo`, salvo que elijas otra carpeta en Ajustes.
+- Los ajustes están en `~/Library/Application Support/dev.grabalo.grabalo/`.
+- Para desinstalar, borrá `grabalo.app` y esa carpeta de ajustes. Tus grabaciones no se tocan.
+
+### Si grabar no hace nada
+
+Primero verificá que **Grabalo** esté activado en *Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla* y volvé a abrir la app. Si está activado y sigue sin hacer nada, reiniciá el permiso y concedelo de nuevo:
+
+```sh
+tccutil reset ScreenCapture dev.grabalo.app
+```
 
 También hay una herramienta de línea de comandos para diagnosticar y grabar sin interfaz:
 
