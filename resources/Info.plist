@@ -5,15 +5,21 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>grabalo</string>
+	<string>Grabalo</string>
 	<key>CFBundleExecutable</key>
 	<string>grabalo</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.grabalo.app</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+		<string>pt-BR</string>
+	</array>
 	<key>CFBundleName</key>
-	<string>grabalo</string>
+	<string>Grabalo</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -23,15 +29,15 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>grabalo necesita la cámara para mostrar tu webcam en la grabación.</string>
+	<string>Grabalo needs the camera to show your webcam in the recording.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>grabalo necesita el micrófono para grabar tu voz junto con la pantalla.</string>
+	<string>Grabalo needs the microphone to record your voice along with the screen.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
