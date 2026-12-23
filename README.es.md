@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <b>Español</b>
+  <a href="README.md">English</a> · <b>Español</b> · <a href="README.pt-BR.md">Português</a>
 </p>
 
 <p align="center">
@@ -32,6 +32,12 @@
 - **Cuenta regresiva** opcional (3, 5 o 10 s).
 - **Atajos globales** configurables que funcionan con cualquier app en primer plano (por defecto `Ctrl+Opt+R` graba/detiene y `Ctrl+Opt+P` pausa).
 - **Menu bar**: ícono en la barra con grabar, pausar, detener y abrir carpeta.
+- **Webcam sobre el video** (picture-in-picture): círculo o cuadrado, en cualquier esquina y con tamaño ajustable. La cámara solo se enciende mientras grabás, y una vista previa flotante opcional te deja ver cómo salís.
+- **Selector de micrófono**: el integrado, auriculares, USB o Bluetooth. Un interruptor apaga o enciende todo el audio.
+- **No estorba**: la ventana puede ocultarse mientras grabás y queda una barra flotante (cronómetro, pausa, detener) que arrastrás donde quieras.
+- **Te avisa qué falta**: si un permiso está denegado explica cómo arreglarlo, en vez de fallar en silencio.
+- **Al terminar**: muestra el archivo en Finder, o abre la página de subida de YouTube lista para arrastrarlo.
+- **Tres idiomas**: español, inglés y portugués. Sigue el idioma del sistema y, si no lo tiene, usa inglés; se cambia en Ajustes.
 - **Formatos**: H.264 o HEVC, MP4 o MOV, a 24, 30 o 60 fps. Se codifica con `AVAssetWriter`, que usa el encoder de Apple (por hardware cuando el sistema lo permite).
 - **No se graba a sí misma**: el panel y el selector de área quedan fuera del video.
 - **Avisa si la grabación se corta sola** (por ejemplo, si cerrás la ventana que estás grabando) y conserva lo grabado hasta ese momento.
@@ -96,7 +102,7 @@ El pipeline es `SCStream → CMSampleBuffer → AVAssetWriter` propio (no `SCRec
 
 ## Hoja de ruta
 
-Pendiente, en este orden aproximado: webcam flotante, dibujo sobre la pantalla, capturas de pantalla y captura con scroll, programador de grabaciones, editor de recorte y exportación (GIF, M4A).
+Pendiente, en este orden aproximado: dibujo sobre la pantalla, capturas de pantalla y captura con scroll, programador de grabaciones, editor de recorte y exportación (GIF, M4A).
 
 ## Agradecimientos y aclaraciones
 

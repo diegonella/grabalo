@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="README.es.md">Español</a>
+  <b>English</b> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a>
 </p>
 
 <p align="center">
@@ -32,6 +32,12 @@
 - **Optional countdown** (3, 5 or 10 s).
 - **Global hotkeys**, configurable, that work while any other app is focused (by default `Ctrl+Opt+R` records/stops and `Ctrl+Opt+P` pauses).
 - **Menu bar**: a status item with record, pause, stop and open folder.
+- **Webcam over the video** (picture-in-picture): circle or square, any corner, adjustable size. The camera only turns on while you record, and an optional floating preview lets you check how you look.
+- **Microphone picker**: the built-in one, a headset, USB or Bluetooth. One switch turns all audio on or off.
+- **Stays out of your way**: the window can hide while recording, leaving a small floating bar (timer, pause, stop) that you can drag anywhere.
+- **Tells you what is missing**: if a permission is denied it explains how to fix it instead of failing silently.
+- **After recording**: shows the file in Finder, or opens YouTube's upload page ready to drag it in.
+- **Three languages**: Spanish, English and Portuguese. It follows your system language and falls back to English; you can change it in Settings.
 - **Formats**: H.264 or HEVC, MP4 or MOV, at 24, 30 or 60 fps. Encoded with `AVAssetWriter`, which uses Apple's encoder (in hardware when the system allows it).
 - **It never records itself**: its panel and the area selector stay out of the video.
 - **It tells you if a recording stops on its own** (for example, if you close the window you are recording) and keeps what was recorded up to that point.
@@ -96,7 +102,7 @@ The pipeline is `SCStream → CMSampleBuffer → our own AVAssetWriter` (not `SC
 
 ## Roadmap
 
-Pending, in rough order: a floating webcam overlay, drawing on screen, screenshots and scrolling capture, a recording scheduler, and a trim editor with export (GIF, M4A).
+Pending, in rough order: drawing on screen, screenshots and scrolling capture, a recording scheduler, and a trim editor with export (GIF, M4A).
 
 ## Thanks and disclaimers
 
