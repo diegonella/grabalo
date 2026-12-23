@@ -8,7 +8,8 @@ use grabalo_core::ports::{
     CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
 };
 use grabalo_core::settings::{
-    resolve_microphone, HotkeySettings, Settings, DELAY_CHOICES, FPS_CHOICES,
+    resolve_microphone, toggle_audio, AudioSources, HotkeySettings, Settings, DELAY_CHOICES,
+    FPS_CHOICES,
 };
 use grabalo_macos::content::{DisplayInfo, WindowInfo};
 use grabalo_macos::microphones::MicInfo;
@@ -69,6 +70,9 @@ pub struct GrabaloApp {
     hotkeys: Option<Hotkeys>,
     webcam: WebcamUi,
     microphones: Vec<MicInfo>,
+    /// Fuentes de audio que había antes de silenciar: no se guarda en disco,
+    /// solo sirve para que "Audio" vuelva a donde estaba en esta sesión.
+    audio_memory: Option<AudioSources>,
     mics_polled: Instant,
     status: Status,
     page: Page,
@@ -135,6 +139,7 @@ impl GrabaloApp {
             hotkeys,
             webcam: WebcamUi::default(),
             microphones: Vec::new(),
+            audio_memory: None,
             mics_polled: Instant::now(),
             status: Status::Idle,
             page: Page::Main,
@@ -418,7 +423,7 @@ impl GrabaloApp {
                 HotkeyAction::Pip => match self.webcam.toggle_visible() {
                     Some(true) => self.message = "Webcam visible en el video".into(),
                     Some(false) => self.message = "Webcam oculta en el video".into(),
-                    None => self.message = "La webcam no está activada (Ajustes)".into(),
+                    None => self.message = "La webcam está apagada: activala en el panel".into(),
                 },
             }
         }
@@ -770,33 +775,74 @@ impl GrabaloApp {
             Mode::Screen => {}
         }
 
-        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-        ui.horizontal(|ui| {
-            if widgets::toggle(
-                ui,
-                Icon::Speaker,
-                "Sistema",
-                self.settings.system_audio,
-                half,
-            )
-            .clicked()
-            {
-                self.settings.system_audio = !self.settings.system_audio;
-                self.persist();
+        let audio_on = self.settings.system_audio || self.settings.microphone;
+        let full = ui.available_width();
+        if widgets::toggle(ui, Icon::Speaker, "Audio", audio_on, full).clicked() {
+            let (now, remembered) = toggle_audio(
+                (self.settings.system_audio, self.settings.microphone),
+                self.audio_memory,
+            );
+            (self.settings.system_audio, self.settings.microphone) = now;
+            self.audio_memory = remembered;
+            self.persist();
+            if self.settings.microphone {
+                self.recorder.send(Cmd::ListMicrophones);
+                self.mics_polled = Instant::now();
             }
-            if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half).clicked()
-            {
-                self.settings.microphone = !self.settings.microphone;
-                self.persist();
-                if self.settings.microphone {
-                    // Lista fresca al activarlo: puede que hayas enchufado algo antes.
-                    self.recorder.send(Cmd::ListMicrophones);
-                    self.mics_polled = Instant::now();
+        }
+        // Con el audio apagado no hay nada que elegir: se ocultan las fuentes.
+        if audio_on {
+            let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+            ui.horizontal(|ui| {
+                if widgets::toggle(
+                    ui,
+                    Icon::Speaker,
+                    "Sistema",
+                    self.settings.system_audio,
+                    half,
+                )
+                .clicked()
+                {
+                    self.settings.system_audio = !self.settings.system_audio;
+                    self.persist();
                 }
+                if widgets::toggle(ui, Icon::Mic, "Micrófono", self.settings.microphone, half)
+                    .clicked()
+                {
+                    self.settings.microphone = !self.settings.microphone;
+                    self.persist();
+                    if self.settings.microphone {
+                        // Lista fresca al activarlo: puede que hayas enchufado algo antes.
+                        self.recorder.send(Cmd::ListMicrophones);
+                        self.mics_polled = Instant::now();
+                    }
+                }
+            });
+            if self.settings.microphone {
+                self.microphone_row(ui);
             }
-        });
-        if self.settings.microphone {
-            self.microphone_row(ui);
+        }
+
+        // Mismo interruptor que en Ajustes, pero a mano: es algo que se enciende
+        // y apaga seguido, y la cámara prendida deja el punto verde del sistema.
+        let full = ui.available_width();
+        let cam_label = if self.settings.webcam.enabled {
+            "Webcam (encendida)"
+        } else {
+            "Webcam"
+        };
+        if widgets::toggle(
+            ui,
+            Icon::Camera,
+            cam_label,
+            self.settings.webcam.enabled,
+            full,
+        )
+        .clicked()
+        {
+            self.settings.webcam.enabled = !self.settings.webcam.enabled;
+            self.persist();
+            self.sync_webcam();
         }
 
         self.delay_row(ui);

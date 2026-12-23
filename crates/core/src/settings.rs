@@ -128,6 +128,29 @@ impl Default for Settings {
     }
 }
 
+/// Fuentes de audio a grabar: `(sistema, micrófono)`.
+pub type AudioSources = (bool, bool);
+
+/// Interruptor maestro de audio. Devuelve `(fuentes nuevas, qué recordar)`.
+///
+/// - Con alguna fuente activa: apaga todo y recuerda cuáles estaban activas.
+/// - Con todo apagado: recupera lo recordado; si no hay nada que recuperar,
+///   enciende el audio del sistema (lo que el usuario espera al "activar audio").
+pub fn toggle_audio(
+    current: AudioSources,
+    remembered: Option<AudioSources>,
+) -> (AudioSources, Option<AudioSources>) {
+    let any = |(system, mic): AudioSources| system || mic;
+    if any(current) {
+        ((false, false), Some(current))
+    } else {
+        (
+            remembered.filter(|r| any(*r)).unwrap_or((true, false)),
+            None,
+        )
+    }
+}
+
 /// Qué micrófono usar de verdad: el guardado si todavía está conectado; si no
 /// (desenchufaste los auriculares), `None` = el predeterminado del sistema.
 /// Así una grabación nunca falla por un dispositivo que ya no existe.
@@ -159,6 +182,36 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn muting_remembers_which_sources_were_on() {
+        let (now, mem) = super::toggle_audio((true, true), None);
+        assert_eq!(now, (false, false));
+        assert_eq!(mem, Some((true, true)));
+    }
+
+    #[test]
+    fn unmuting_restores_exactly_what_was_on() {
+        let (now, _) = super::toggle_audio((false, false), Some((false, true)));
+        assert_eq!(now, (false, true));
+    }
+
+    #[test]
+    fn unmuting_with_nothing_remembered_turns_on_system_audio() {
+        let (now, _) = super::toggle_audio((false, false), None);
+        assert_eq!(now, (true, false));
+        // Una memoria "todo apagado" no vale: no se puede restaurar el silencio.
+        let (now, _) = super::toggle_audio((false, false), Some((false, false)));
+        assert_eq!(now, (true, false));
+    }
+
+    #[test]
+    fn two_toggles_in_a_row_are_a_round_trip() {
+        let start = (true, false);
+        let (off, mem) = super::toggle_audio(start, None);
+        let (back, _) = super::toggle_audio(off, mem);
+        assert_eq!(back, start);
+    }
+
     #[test]
     fn a_connected_saved_microphone_is_used() {
         assert_eq!(
