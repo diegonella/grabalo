@@ -11,5 +11,8 @@ rust-version.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror.workspace = true
 
+[dev-dependencies]
+toml = "1.2.3"
+
 [lints]
 workspace = true

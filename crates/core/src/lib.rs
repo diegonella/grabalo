@@ -5,6 +5,7 @@
 //! (`session`). El *cómo* vive en los adapters (`grabalo-macos`).
 
 pub mod compose;
+pub mod i18n;
 pub mod pip;
 pub mod ports;
 pub mod session;

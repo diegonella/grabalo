@@ -3,6 +3,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align, Layout, RichText};
+use grabalo_core::i18n::{tr, Key, Lang, LanguagePref};
 use grabalo_core::pip::WebcamSettings;
 use grabalo_core::ports::{
     CaptureTarget, Container, RecordingConfig, Rect as AreaRect, VideoCodec,
@@ -99,6 +100,8 @@ pub struct GrabaloApp {
     status: Status,
     page: Page,
     settings: Settings,
+    /// Idiomas del sistema, leídos al arrancar (no cambian con la app abierta).
+    system_languages: Vec<String>,
     settings_note: String,
     mode: Mode,
     displays: Vec<DisplayInfo>,
@@ -193,6 +196,7 @@ impl GrabaloApp {
             measured_height: 236.0,
             fit_attempts: 0,
             perms: Snapshot::read(),
+            system_languages: grabalo_macos::locale::preferred_languages(),
             camera_requested: false,
             window_hidden: false,
             bar_live: None,
@@ -859,6 +863,35 @@ impl GrabaloApp {
         });
     }
 
+    /// Idioma efectivo de la interfaz según la preferencia y el sistema.
+    fn lang(&self) -> Lang {
+        self.settings.language.resolve(&self.system_languages)
+    }
+
+    fn language_row(&mut self, ui: &mut egui::Ui) -> bool {
+        let lang = self.lang();
+        let label = |pref: LanguagePref| -> String {
+            match pref {
+                LanguagePref::Auto => tr(lang, Key::LanguageAuto).to_owned(),
+                LanguagePref::Es => Lang::Es.native_name().to_owned(),
+                LanguagePref::En => Lang::En.native_name().to_owned(),
+                LanguagePref::Pt => Lang::Pt.native_name().to_owned(),
+            }
+        };
+        let mut chosen = self.settings.language;
+        egui::ComboBox::from_id_salt("language-picker")
+            .width(ui.available_width())
+            .selected_text(RichText::new(label(chosen)).size(12.5))
+            .show_ui(ui, |ui| {
+                for pref in LanguagePref::ALL {
+                    ui.selectable_value(&mut chosen, pref, label(pref));
+                }
+            });
+        let changed = chosen != self.settings.language;
+        self.settings.language = chosen;
+        changed
+    }
+
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
         if link(ui, "‹ Volver", theme::MUTED).clicked() {
             self.page = Page::Main;
@@ -867,6 +900,11 @@ impl GrabaloApp {
         ui.add_space(4.0);
 
         let mut changed = false;
+
+        section(ui, tr(self.lang(), Key::LanguageSection));
+        if self.language_row(ui) {
+            changed = true;
+        }
 
         section(ui, "Video");
         ui.horizontal(|ui| {

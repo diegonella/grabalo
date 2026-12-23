@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::LanguagePref;
 use crate::pip::WebcamSettings;
 use crate::ports::{Container, VideoCodec};
 
@@ -113,6 +114,8 @@ pub struct Settings {
     pub delay_secs: u32,
     pub hotkeys: HotkeySettings,
     pub webcam: WebcamSettings,
+    /// Idioma de la interfaz; `Auto` sigue al del sistema.
+    pub language: LanguagePref,
 }
 
 impl Default for Settings {
@@ -131,6 +134,7 @@ impl Default for Settings {
             delay_secs: 0,
             hotkeys: HotkeySettings::default(),
             webcam: WebcamSettings::default(),
+            language: LanguagePref::default(),
         }
     }
 }

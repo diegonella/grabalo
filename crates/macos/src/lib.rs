@@ -8,6 +8,7 @@ pub mod capture;
 pub mod content;
 pub mod engine;
 pub mod error;
+pub mod locale;
 pub mod microphones;
 pub mod permissions;
 mod pixels;
